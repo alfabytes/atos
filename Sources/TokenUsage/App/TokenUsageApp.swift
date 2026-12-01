@@ -165,22 +165,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func makeMenuBarTitle(snapshots: [ProviderID: ProviderSnapshot]) -> NSAttributedString {
         let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        let iconSize: CGFloat = 12
+        let iconYOffset = (font.capHeight - iconSize) / 2.0
         let result = NSMutableAttributedString()
         let providers = ProviderID.allCases
 
         for (idx, providerID) in providers.enumerated() {
             if idx > 0 {
                 result.append(NSAttributedString(
-                    string: " · ",
+                    string: "  ·  ",
                     attributes: [
                         .font: font,
                         .foregroundColor: NSColor.tertiaryLabelColor
                     ]
                 ))
             }
-            let seg = UsageFormatters.menuBarSegment(providerID: providerID, snapshot: snapshots[providerID])
+
+            let seg = UsageFormatters.menuBarValueSegment(snapshot: snapshots[providerID])
+            let attachment = NSTextAttachment()
+            attachment.image = ProviderLogoRenderer.menuBarImage(
+                for: providerID,
+                health: seg.health,
+                size: iconSize
+            )
+            attachment.bounds = CGRect(x: 0, y: iconYOffset, width: iconSize, height: iconSize)
+            result.append(NSAttributedString(attachment: attachment))
+
             result.append(NSAttributedString(
-                string: seg.text,
+                string: " \(seg.text)",
                 attributes: [
                     .font: font,
                     .foregroundColor: seg.health.statusBarNSColor

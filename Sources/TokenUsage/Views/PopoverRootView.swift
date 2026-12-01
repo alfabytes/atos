@@ -1,6 +1,39 @@
 import SwiftUI
 import TokenUsageCore
 
+private final class HeaderHoverState: ObservableObject {
+    @Published var isHovered = false
+}
+
+private struct HeaderIconChrome<Content: View>: View {
+    @StateObject private var hoverState = HeaderHoverState()
+    let isDisabled: Bool
+    @ViewBuilder let content: () -> Content
+
+    init(isDisabled: Bool = false, @ViewBuilder content: @escaping () -> Content) {
+        self.isDisabled = isDisabled
+        self.content = content
+    }
+
+    var body: some View {
+        content()
+            .frame(width: 26, height: 26)
+            .foregroundStyle(isDisabled ? .tertiary : (hoverState.isHovered ? .primary : .secondary))
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.primary.opacity(hoverState.isHovered && !isDisabled ? 0.13 : 0.06))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .stroke(Color.primary.opacity(hoverState.isHovered && !isDisabled ? 0.22 : 0.12), lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .onHover { hovering in
+                hoverState.isHovered = hovering
+            }
+    }
+}
+
 struct PopoverRootView: View {
     @ObservedObject var store: UsageStore
     @ObservedObject var launchAtLogin: LaunchAtLoginController
@@ -38,19 +71,18 @@ struct PopoverRootView: View {
                     Button {
                         Task { await store.refreshAll() }
                     } label: {
-                        Group {
+                        HeaderIconChrome(isDisabled: store.isRefreshing) {
                             if store.isRefreshing {
                                 ProgressView()
                                     .controlSize(.mini)
                             } else {
                                 Image(systemName: "arrow.clockwise")
-                                    .font(.system(size: 11, weight: .medium))
+                                    .font(.system(size: 11.5, weight: .medium))
                             }
                         }
-                        .frame(width: 24, height: 24)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
                     .disabled(store.isRefreshing)
                     .help("Refresh now (⌘R)")
                     .keyboardShortcut("r", modifiers: .command)
@@ -92,13 +124,15 @@ struct PopoverRootView: View {
                             onQuit()
                         }
                     } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 11, weight: .medium))
-                            .frame(width: 24, height: 24)
+                        HeaderIconChrome {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
                     }
-                    .menuStyle(.borderedButton)
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
                     .menuIndicator(.hidden)
-                    .controlSize(.small)
+                    .focusEffectDisabled()
                     .fixedSize()
                 }
             }
@@ -131,6 +165,7 @@ struct PopoverRootView: View {
                     onQuit()
                 }
                 .buttonStyle(.plain)
+                .focusEffectDisabled()
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
                 .keyboardShortcut("q", modifiers: .command)

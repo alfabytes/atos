@@ -21,10 +21,12 @@ struct ProviderSectionView: View {
                     store.toggleExpanded(providerID)
                 }
             } label: {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(providerID.accentColor)
-                        .frame(width: 7, height: 7)
+                HStack(spacing: 7) {
+                    ProviderLogoView(
+                        providerID: providerID,
+                        size: 14,
+                        color: providerID.accentColor
+                    )
 
                     Text(titleText)
                         .font(.system(size: 13, weight: .semibold))
