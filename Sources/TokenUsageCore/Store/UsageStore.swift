@@ -141,55 +141,55 @@ public final class UsageStore: ObservableObject {
         countdownNow = fetchTime
 
         let currentProviders = providers
-        let results: [(ProviderID, Result<ProviderSnapshot, Error>)] = await withTaskGroup(
-            of: (ProviderID, Result<ProviderSnapshot, Error>).self
-        ) { group in
+        await withTaskGroup(of: (ProviderID, Result<ProviderSnapshot, Error>).self) { group in
             for provider in currentProviders {
                 group.addTask {
                     let result = await provider.fetch(now: fetchTime)
                     return (provider.id, result)
                 }
             }
-            var collected: [(ProviderID, Result<ProviderSnapshot, Error>)] = []
-            for await item in group {
-                collected.append(item)
-            }
-            return collected
-        }
-
-        for (providerID, result) in results {
-            switch result {
-            case .success(let snapshot):
-                snapshots[providerID] = snapshot
-            case .failure(let error):
-                if let prior = snapshots[providerID] {
-                    snapshots[providerID] = ProviderSnapshot(
-                        id: prior.id,
-                        displayName: prior.displayName,
-                        planLabel: prior.planLabel,
-                        windows: prior.windows,
-                        tokens: prior.tokens,
-                        fetchedAt: prior.fetchedAt,
-                        isStale: true,
-                        errorMessage: error.localizedDescription
-                    )
-                } else {
-                    snapshots[providerID] = ProviderSnapshot(
-                        id: providerID,
-                        displayName: providerID.defaultDisplayName,
-                        planLabel: nil,
-                        windows: [],
-                        tokens: TokenUsageSummary.emptySeries(endingOn: fetchTime),
-                        fetchedAt: fetchTime,
-                        isStale: true,
-                        errorMessage: error.localizedDescription
-                    )
-                }
+            for await (providerID, result) in group {
+                applyProviderResult(providerID: providerID, result: result, fetchTime: fetchTime)
             }
         }
 
         lastUpdatedAt = nowProvider()
         countdownNow = lastUpdatedAt ?? fetchTime
         isRefreshing = false
+    }
+
+    private func applyProviderResult(
+        providerID: ProviderID,
+        result: Result<ProviderSnapshot, Error>,
+        fetchTime: Date
+    ) {
+        switch result {
+        case .success(let snapshot):
+            snapshots[providerID] = snapshot
+        case .failure(let error):
+            if let prior = snapshots[providerID] {
+                snapshots[providerID] = ProviderSnapshot(
+                    id: prior.id,
+                    displayName: prior.displayName,
+                    planLabel: prior.planLabel,
+                    windows: prior.windows,
+                    tokens: prior.tokens,
+                    fetchedAt: prior.fetchedAt,
+                    isStale: true,
+                    errorMessage: error.localizedDescription
+                )
+            } else {
+                snapshots[providerID] = ProviderSnapshot(
+                    id: providerID,
+                    displayName: providerID.defaultDisplayName,
+                    planLabel: nil,
+                    windows: [],
+                    tokens: TokenUsageSummary.emptySeries(endingOn: fetchTime),
+                    fetchedAt: fetchTime,
+                    isStale: true,
+                    errorMessage: error.localizedDescription
+                )
+            }
+        }
     }
 }

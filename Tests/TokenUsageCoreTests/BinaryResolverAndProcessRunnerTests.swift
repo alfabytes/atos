@@ -58,3 +58,46 @@ import Testing
     let text = String(data: result.stdout, encoding: .utf8) ?? ""
     #expect(text.contains("\"id\":2"))
 }
+
+@Test func subprocessRunnerHandlesPreCancelledTaskWithoutHanging() async {
+    let runner = SubprocessRunner()
+    let task = Task<ProcessResult, Error> {
+        // Yield until cancelled, then call runner while already cancelled
+        while !Task.isCancelled {
+            await Task.yield()
+        }
+        return try await runner.run(
+            executablePath: "/bin/echo",
+            arguments: ["hi"],
+            stdinData: nil,
+            timeoutSeconds: 5,
+            stopAfterReadingLineMatching: nil
+        )
+    }
+    task.cancel()
+
+    do {
+        _ = try await task.value
+        Issue.record("Expected CancellationError")
+    } catch is CancellationError {
+        // Expected
+    } catch {
+        Issue.record("Unexpected error: \(error)")
+    }
+}
+
+@Test func subprocessRunnerNeverTruncatesFastExitingOutput() async throws {
+    let runner = SubprocessRunner()
+    let payload = String(repeating: "A", count: 32_768)
+    for _ in 0..<15 {
+        let result = try await runner.run(
+            executablePath: "/bin/echo",
+            arguments: [payload],
+            stdinData: nil,
+            timeoutSeconds: 5,
+            stopAfterReadingLineMatching: nil
+        )
+        #expect(result.exitCode == 0)
+        #expect(result.stdout.count == payload.count + 1)
+    }
+}

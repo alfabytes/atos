@@ -45,9 +45,13 @@ public struct CodexProvider: UsageProvider {
                     stdinData: Data(rpcInput.utf8),
                     timeoutSeconds: 15,
                     stopAfterReadingLineMatching: { line in
-                        line.contains("\"id\":2") || line.contains("\"id\": 2")
+                        Self.isRateLimitsResponseLine(line)
                     }
                 )
+                guard procResult.exitCode == 0 else {
+                    let stderrText = String(data: procResult.stderr, encoding: .utf8) ?? ""
+                    throw ProcessRunnerError.nonZeroExit(code: procResult.exitCode, stderr: stderrText)
+                }
                 let parsed = try CodexQuotaParser.parseAppServerStdout(procResult.stdout)
                 liveResult = .success(parsed)
             } catch {
@@ -90,5 +94,15 @@ public struct CodexProvider: UsageProvider {
             }
             return .failure(error)
         }
+    }
+
+    static func isRateLimitsResponseLine(_ line: String) -> Bool {
+        guard line.contains("\"id\""),
+              let data = line.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let id = obj["id"] as? Int else {
+            return false
+        }
+        return id == 2
     }
 }

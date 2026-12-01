@@ -38,13 +38,14 @@ final class LaunchAtLoginController: ObservableObject {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var store: UsageStore?
     private var launchAtLogin: LaunchAtLoginController?
     private var cancellables: Set<AnyCancellable> = []
     private var wakeObserver: NSObjectProtocol?
+    private var lastPopoverClosedAt: Date?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -84,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let button = statusItem.button {
             button.action = #selector(togglePopover(_:))
             button.target = self
-            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.sendAction(on: [.leftMouseDown, .rightMouseUp])
             button.attributedTitle = makeMenuBarTitle(snapshots: store.snapshots)
         }
         self.statusItem = statusItem
@@ -100,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = true
+        popover.delegate = self
         popover.contentViewController = hostingController
         self.popover = popover
 
@@ -134,11 +136,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func popoverDidClose(_ notification: Notification) {
+        lastPopoverClosedAt = Date()
+    }
+
     @objc private func togglePopover(_ sender: AnyObject?) {
         guard let popover, let button = statusItem?.button else { return }
         if popover.isShown {
             popover.performClose(sender)
         } else {
+            if let closedAt = lastPopoverClosedAt, Date().timeIntervalSince(closedAt) < 0.15 {
+                return
+            }
             launchAtLogin?.refreshStatus()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)

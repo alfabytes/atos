@@ -163,3 +163,47 @@ private final class MutableClock: @unchecked Sendable {
     await store.refreshIfStale(thresholdSeconds: 30)
     #expect(await provider.callCount == 2)
 }
+
+private struct DelayedProvider: UsageProvider {
+    let id: ProviderID
+    let delayNanoseconds: UInt64
+    let remainingPercent: Int
+
+    func fetch(now: Date) async -> Result<ProviderSnapshot, Error> {
+        if delayNanoseconds > 0 {
+            try? await Task.sleep(nanoseconds: delayNanoseconds)
+        }
+        return .success(
+            ProviderSnapshot(
+                id: id,
+                displayName: id.defaultDisplayName,
+                planLabel: nil,
+                windows: [QuotaWindow(kind: .fiveHour, remainingPercent: remainingPercent, resetsAt: nil)],
+                tokens: .empty,
+                fetchedAt: now,
+                isStale: false,
+                errorMessage: nil
+            )
+        )
+    }
+}
+
+@MainActor
+@Test func storePublishesFastProviderImmediatelyWhileSlowProviderRuns() async {
+    let suite = "TokenUsageStoreTest-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    let fastCodex = DelayedProvider(id: .codex, delayNanoseconds: 0, remainingPercent: 95)
+    let slowGemini = DelayedProvider(id: .gemini, delayNanoseconds: 400_000_000, remainingPercent: 48)
+    let store = UsageStore(providers: [slowGemini, fastCodex], userDefaults: defaults)
+
+    let refreshTask = Task { await store.refreshAll() }
+    try? await Task.sleep(nanoseconds: 100_000_000)
+
+    #expect(store.snapshots[.codex]?.lowestRemainingPercent == 95)
+    #expect(store.snapshots[.gemini] == nil)
+
+    await refreshTask.value
+    #expect(store.snapshots[.gemini]?.lowestRemainingPercent == 48)
+}

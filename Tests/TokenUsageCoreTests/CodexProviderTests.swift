@@ -122,3 +122,57 @@ private func makeTempCodexSessionsDir(now: Date) throws -> (root: URL, jsonlURL:
     #expect(snapshot.errorMessage != nil)
     #expect(snapshot.tokens.todayTokens == 1_900)
 }
+
+@Test func codexProviderIgnoresSubstringId20AndMatchesExactId2() async throws {
+    let now = Date()
+    let emptyDir = URL(fileURLWithPath: "/tmp/token-usage-codex-empty-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: emptyDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: emptyDir) }
+
+    // Create a fake codex script that emits {"id":20} first, then the real {"id":2} rateLimits response, then sleeps
+    let scriptURL = emptyDir.appendingPathComponent("fake-codex.sh")
+    let script = """
+    #!/bin/sh
+    echo '{"id":1,"result":{}}'
+    echo '{"id":20,"method":"noise","params":{"thread_id":2}}'
+    echo '{"id":2,"result":{"rateLimits":{"planType":"plus","primary":{"usedPercent":15,"windowDurationMins":300,"resetsAt":1796157894},"secondary":{"usedPercent":5,"windowDurationMins":10080,"resetsAt":1796627190}}}}'
+    sleep 10
+    """
+    try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+
+    let provider = CodexProvider(
+        binaryPathProvider: { scriptURL.path },
+        runner: SubprocessRunner(),
+        scanner: CodexSessionScanner(sessionsRootPath: emptyDir.path)
+    )
+
+    let snapshot = try await provider.fetch(now: now).get()
+    #expect(snapshot.isStale == false)
+    #expect(snapshot.windows.first(where: { $0.kind == .fiveHour })?.remainingPercent == 85)
+    #expect(snapshot.windows.first(where: { $0.kind == .weekly })?.remainingPercent == 95)
+}
+
+@Test func codexProviderSurfacesNonZeroExitStderrWhenNoFallbackExists() async throws {
+    let now = Date()
+    let emptyDir = URL(fileURLWithPath: "/tmp/token-usage-codex-err-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: emptyDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: emptyDir) }
+
+    let runner = MockCodexRunner(
+        result: .success(ProcessResult(exitCode: 1, stdout: Data(), stderr: Data("not logged in\n".utf8)))
+    )
+    let provider = CodexProvider(
+        binaryPathProvider: { "/opt/homebrew/bin/codex" },
+        runner: runner,
+        scanner: CodexSessionScanner(sessionsRootPath: emptyDir.path)
+    )
+
+    let result = await provider.fetch(now: now)
+    switch result {
+    case .success:
+        Issue.record("Expected failure on non-zero exit")
+    case .failure(let error):
+        #expect((error as? ProcessRunnerError) == .nonZeroExit(code: 1, stderr: "not logged in\n"))
+    }
+}
