@@ -73,9 +73,16 @@ public enum UsageFormatters {
         providerID: ProviderID,
         snapshot: ProviderSnapshot?
     ) -> (text: String, health: QuotaHealth) {
+        let value = menuBarValueSegment(snapshot: snapshot)
+        return ("\(providerID.shortCode) \(value.text)", value.health)
+    }
+
+    public static func menuBarValueSegment(
+        snapshot: ProviderSnapshot?
+    ) -> (text: String, health: QuotaHealth) {
         guard let snapshot, let lowest = snapshot.lowestRemainingPercent else {
-            return ("\(providerID.shortCode) --", .unavailable)
+            return ("--", .unavailable)
         }
-        return ("\(providerID.shortCode) \(lowest)%", snapshot.health)
+        return ("\(lowest)%", snapshot.health)
     }
 }

@@ -70,3 +70,37 @@ import Testing
     #expect(seg.text == "C 90%")
     #expect(seg.health == .healthy)
 }
+
+@Test func menuBarValueSegmentReturnsPercentOrPlaceholderWithoutPrefix() {
+    let missing = UsageFormatters.menuBarValueSegment(snapshot: nil)
+    #expect(missing.text == "--")
+    #expect(missing.health == .unavailable)
+
+    let emptyWindows = ProviderSnapshot(
+        id: .gemini,
+        displayName: "Gemini Models",
+        planLabel: nil,
+        windows: [],
+        tokens: .empty,
+        fetchedAt: Date(),
+        isStale: true,
+        errorMessage: "offline"
+    )
+    let emptySeg = UsageFormatters.menuBarValueSegment(snapshot: emptyWindows)
+    #expect(emptySeg.text == "--")
+    #expect(emptySeg.health == .unavailable)
+
+    let active = ProviderSnapshot(
+        id: .gemini,
+        displayName: "Gemini Models",
+        planLabel: nil,
+        windows: [QuotaWindow(kind: .weekly, remainingPercent: 32, resetsAt: nil)],
+        tokens: .empty,
+        fetchedAt: Date(),
+        isStale: false,
+        errorMessage: nil
+    )
+    let activeSeg = UsageFormatters.menuBarValueSegment(snapshot: active)
+    #expect(activeSeg.text == "32%")
+    #expect(activeSeg.health == .warning)
+}
