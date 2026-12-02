@@ -7,61 +7,56 @@ enum MenuBarStatusRenderer {
     private static let barHeight: CGFloat = 22
     private static let logoSize: CGFloat = 13
     private static let outerPadding: CGFloat = 2
-    private static let logoTextGap: CGFloat = 4
+    private static let logoTextGap: CGFloat = 5
     private static let dividerGap: CGFloat = 6
     private static let dividerWidth: CGFloat = 1
-    private static let dividerHeight: CGFloat = 12
+    private static let dividerHeight: CGFloat = 13
 
-    private static let prefixFont = NSFont.monospacedSystemFont(ofSize: 8, weight: .medium)
-    private static let fiveHourValueFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
-    private static let weeklyValueFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .medium)
+    private static let prefixFont = NSFont.monospacedSystemFont(ofSize: 8.5, weight: .medium)
+    private static let fiveHourValueFont = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold)
+    private static let weeklyValueFont = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .medium)
 
-    private struct ColumnLayout {
+    private struct ColumnSpec {
         let providerID: ProviderID
-        let topLine: NSAttributedString
-        let bottomLine: NSAttributedString
+        let segment: MenuBarDualSegment
         let textWidth: CGFloat
+        let lineHeight: CGFloat
     }
 
     static func renderImage(snapshots: [ProviderID: ProviderSnapshot]) -> NSImage {
-        let columns: [ColumnLayout] = ProviderID.allCases.map { providerID in
+        let specs: [ColumnSpec] = ProviderID.allCases.map { providerID in
             let seg = UsageFormatters.menuBarDualSegment(snapshot: snapshots[providerID])
-            let top = makeLine(
-                prefix: "5h ",
-                value: seg.fiveHourText,
-                health: seg.fiveHourHealth,
-                valueFont: fiveHourValueFont,
-                isSecondaryHealthy: false
-            )
-            let bottom = makeLine(
-                prefix: "7d ",
-                value: seg.weeklyText,
-                health: seg.weeklyHealth,
-                valueFont: weeklyValueFont,
-                isSecondaryHealthy: true
-            )
-            let textWidth = ceil(max(top.size().width, bottom.size().width))
-            return ColumnLayout(
+            let topMeasure = measureLine(prefix: "5h ", value: seg.fiveHourText, valueFont: fiveHourValueFont)
+            let bottomMeasure = measureLine(prefix: "7d ", value: seg.weeklyText, valueFont: weeklyValueFont)
+            return ColumnSpec(
                 providerID: providerID,
-                topLine: top,
-                bottomLine: bottom,
-                textWidth: textWidth
+                segment: seg,
+                textWidth: ceil(max(topMeasure.width, bottomMeasure.width)),
+                lineHeight: ceil(max(topMeasure.height, bottomMeasure.height))
             )
         }
 
-        let providersWidth = columns.reduce(CGFloat(0)) { partial, col in
-            partial + logoSize + logoTextGap + col.textWidth
+        let providersWidth = specs.reduce(CGFloat(0)) { partial, spec in
+            partial + logoSize + logoTextGap + spec.textWidth
         }
-        let separatorsWidth = CGFloat(max(0, columns.count - 1)) * (dividerGap * 2 + dividerWidth)
+        let separatorsWidth = CGFloat(max(0, specs.count - 1)) * (dividerGap * 2 + dividerWidth)
         let totalWidth = ceil(outerPadding * 2 + providersWidth + separatorsWidth)
 
         let image = NSImage(size: NSSize(width: totalWidth, height: barHeight), flipped: true) { bounds in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
 
+            // Resolve labelColor inside the drawing handler so alpha-derived shades adapt
+            // to both light and dark menu bar appearances without turning muddy gray in VibrantDark.
+            let resolvedLabel = NSColor.labelColor
+            let prefixColor = resolvedLabel.withAlphaComponent(0.74)
+            let secondaryValueColor = resolvedLabel.withAlphaComponent(0.86)
+            let unavailableColor = resolvedLabel.withAlphaComponent(0.62)
+            let dividerColor = resolvedLabel.withAlphaComponent(0.34).cgColor
+
             var cursorX = outerPadding
             let logoY = (bounds.height - logoSize) / 2.0
 
-            for (idx, col) in columns.enumerated() {
+            for (idx, spec) in specs.enumerated() {
                 if idx > 0 {
                     cursorX += dividerGap
                     let divRect = CGRect(
@@ -70,30 +65,52 @@ enum MenuBarStatusRenderer {
                         width: dividerWidth,
                         height: dividerHeight
                     )
-                    ctx.setFillColor(NSColor.tertiaryLabelColor.cgColor)
+                    ctx.setFillColor(dividerColor)
                     ctx.fill(divRect)
                     cursorX += dividerWidth + dividerGap
                 }
 
                 let logoRect = CGRect(x: cursorX, y: logoY, width: logoSize, height: logoSize)
                 ProviderLogoRenderer.drawLogo(
-                    for: col.providerID,
+                    for: spec.providerID,
                     in: logoRect,
                     context: ctx,
-                    openAIColor: NSColor.labelColor.cgColor
+                    openAIColor: resolvedLabel.cgColor
                 )
                 cursorX += logoSize + logoTextGap
 
-                let lineHeight = ceil(max(col.topLine.size().height, col.bottomLine.size().height))
-                let lineStep: CGFloat = 9.0
-                let blockHeight = lineStep + lineHeight
+                let topLine = makeLine(
+                    prefix: "5h ",
+                    value: spec.segment.fiveHourText,
+                    health: spec.segment.fiveHourHealth,
+                    valueFont: fiveHourValueFont,
+                    prefixColor: prefixColor,
+                    primaryColor: resolvedLabel,
+                    secondaryHealthyColor: secondaryValueColor,
+                    unavailableColor: unavailableColor,
+                    isSecondaryHealthy: false
+                )
+                let bottomLine = makeLine(
+                    prefix: "7d ",
+                    value: spec.segment.weeklyText,
+                    health: spec.segment.weeklyHealth,
+                    valueFont: weeklyValueFont,
+                    prefixColor: prefixColor,
+                    primaryColor: resolvedLabel,
+                    secondaryHealthyColor: secondaryValueColor,
+                    unavailableColor: unavailableColor,
+                    isSecondaryHealthy: true
+                )
+
+                let lineStep: CGFloat = 9.5
+                let blockHeight = lineStep + spec.lineHeight
                 let topY = (bounds.height - blockHeight) / 2.0
                 let bottomY = topY + lineStep
 
-                col.topLine.draw(at: NSPoint(x: cursorX, y: topY))
-                col.bottomLine.draw(at: NSPoint(x: cursorX, y: bottomY))
+                topLine.draw(at: NSPoint(x: cursorX, y: topY))
+                bottomLine.draw(at: NSPoint(x: cursorX, y: bottomY))
 
-                cursorX += col.textWidth
+                cursorX += spec.textWidth
             }
 
             return true
@@ -102,11 +119,21 @@ enum MenuBarStatusRenderer {
         return image
     }
 
+    private static func measureLine(prefix: String, value: String, valueFont: NSFont) -> NSSize {
+        let str = NSMutableAttributedString(string: prefix, attributes: [.font: prefixFont])
+        str.append(NSAttributedString(string: value, attributes: [.font: valueFont]))
+        return str.size()
+    }
+
     private static func makeLine(
         prefix: String,
         value: String,
         health: QuotaHealth,
         valueFont: NSFont,
+        prefixColor: NSColor,
+        primaryColor: NSColor,
+        secondaryHealthyColor: NSColor,
+        unavailableColor: NSColor,
         isSecondaryHealthy: Bool
     ) -> NSAttributedString {
         let line = NSMutableAttributedString()
@@ -114,15 +141,20 @@ enum MenuBarStatusRenderer {
             string: prefix,
             attributes: [
                 .font: prefixFont,
-                .foregroundColor: NSColor.tertiaryLabelColor
+                .foregroundColor: prefixColor
             ]
         ))
 
         let valueColor: NSColor
-        if health == .healthy && isSecondaryHealthy {
-            valueColor = NSColor.secondaryLabelColor
-        } else {
-            valueColor = health.statusBarNSColor
+        switch health {
+        case .healthy:
+            valueColor = isSecondaryHealthy ? secondaryHealthyColor : primaryColor
+        case .warning:
+            valueColor = .systemOrange
+        case .critical:
+            valueColor = .systemRed
+        case .unavailable:
+            valueColor = unavailableColor
         }
 
         line.append(NSAttributedString(
@@ -132,6 +164,6 @@ enum MenuBarStatusRenderer {
                 .foregroundColor: valueColor
             ]
         ))
-        return line
+        return NSAttributedString(attributedString: line)
     }
 }
