@@ -281,3 +281,35 @@ private actor FailureToggle {
     #expect(reloaded.apiConfigs.isEmpty)
     #expect(!reloaded.hasStoredAPIKey(for: config.id))
 }
+
+@MainActor
+@Test func usageStoreDisablesAPIProvidersWhenFlagIsFalse() async {
+    let suite = "TokenUsageAPIDisabledTest-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    let config = APIProviderConfig.openRouterPreset(pinToMenuBar: true)
+    if let encoded = try? JSONEncoder().encode([config]) {
+        defaults.set(encoded, forKey: UsageStore.apiConfigsKey)
+    }
+
+    let requestCounter = FailureToggle()
+    let store = UsageStore(
+        providers: [],
+        userDefaults: defaults,
+        secretStore: InMemorySecretStore(initial: [config.id.uuidString: "sk-or-secret"]),
+        httpFetcher: { request in
+            await requestCounter.setShouldFail(true)
+            let res = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (Data(), res)
+        },
+        enableAPIProviders: false
+    )
+
+    await store.refreshAll()
+
+    #expect(store.isAPIProvidersEnabled == false)
+    #expect(store.pinnedAPISegments.isEmpty)
+    #expect(store.apiSnapshots.isEmpty)
+    #expect(await requestCounter.shouldFail == false)
+}

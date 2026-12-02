@@ -31,10 +31,13 @@ public final class UsageStore: ObservableObject {
     }
 
     public var pinnedAPISegments: [MenuBarAPISegment] {
-        apiConfigs
+        guard isAPIProvidersEnabled else { return [] }
+        return apiConfigs
             .filter(\.pinToMenuBar)
             .map { UsageFormatters.menuBarAPISegment(config: $0, snapshot: apiSnapshots[$0.id]) }
     }
+
+    public let isAPIProvidersEnabled: Bool
 
     private let providers: [any UsageProvider]
     private let userDefaults: UserDefaults
@@ -54,7 +57,8 @@ public final class UsageStore: ObservableObject {
         nowProvider: @escaping @Sendable () -> Date = { Date() },
         secretStore: any SecretStore = KeychainSecretStore(),
         httpFetcher: @escaping HTTPDataFetcher = URLSessionHTTPFetcher.live,
-        environment: [String: String] = ProcessInfo.processInfo.environment
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        enableAPIProviders: Bool = true
     ) {
         self.providers = providers
         self.userDefaults = userDefaults
@@ -62,6 +66,7 @@ public final class UsageStore: ObservableObject {
         self.secretStore = secretStore
         self.httpFetcher = httpFetcher
         self.environment = environment
+        self.isAPIProvidersEnabled = enableAPIProviders
         self.countdownNow = nowProvider()
 
         if userDefaults.object(forKey: Self.showChartsKey) != nil {
@@ -228,7 +233,7 @@ public final class UsageStore: ObservableObject {
         }
 
         let currentProviders = providers
-        let currentAPIConfigs = apiConfigs
+        let currentAPIConfigs = isAPIProvidersEnabled ? apiConfigs : []
         let storeRef = secretStore
         let fetcherRef = httpFetcher
         let envRef = environment

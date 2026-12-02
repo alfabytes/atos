@@ -69,23 +69,25 @@ struct PopoverRootView: View {
                 Spacer()
 
                 HStack(spacing: 6) {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.16)) {
-                            if apiEditor.isPresented {
-                                apiEditor.isPresented = false
-                            } else {
-                                apiEditor.startNew(preset: .openRouter)
+                    if store.isAPIProvidersEnabled {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                if apiEditor.isPresented {
+                                    apiEditor.isPresented = false
+                                } else {
+                                    apiEditor.startNew(preset: .openRouter)
+                                }
+                            }
+                        } label: {
+                            HeaderIconChrome {
+                                Image(systemName: "plus")
+                                    .font(.system(size: 11.5, weight: .medium))
                             }
                         }
-                    } label: {
-                        HeaderIconChrome {
-                            Image(systemName: "plus")
-                                .font(.system(size: 11.5, weight: .medium))
-                        }
+                        .buttonStyle(.plain)
+                        .focusEffectDisabled()
+                        .help("Add API provider")
                     }
-                    .buttonStyle(.plain)
-                    .focusEffectDisabled()
-                    .help("Add API provider")
 
                     Button {
                         Task { await store.refreshAll() }
@@ -135,9 +137,11 @@ struct PopoverRootView: View {
 
                         Divider()
 
-                        Button("Add API Provider…") {
-                            withAnimation(.easeInOut(duration: 0.16)) {
-                                apiEditor.startNew(preset: .openRouter)
+                        if store.isAPIProvidersEnabled {
+                            Button("Add API Provider…") {
+                                withAnimation(.easeInOut(duration: 0.16)) {
+                                    apiEditor.startNew(preset: .openRouter)
+                                }
                             }
                         }
 
@@ -164,7 +168,7 @@ struct PopoverRootView: View {
 
             Divider()
 
-            if apiEditor.isPresented {
+            if store.isAPIProvidersEnabled && apiEditor.isPresented {
                 APIProviderEditorView(
                     editor: apiEditor,
                     onSave: { config, secretUpdate in
@@ -196,17 +200,19 @@ struct PopoverRootView: View {
                     )
                 }
 
-                APIProvidersSectionView(
-                    store: store,
-                    onEdit: { config in
-                        withAnimation(.easeInOut(duration: 0.16)) {
-                            apiEditor.startEditing(
-                                config,
-                                hasStoredKey: store.hasStoredAPIKey(for: config.id)
-                            )
+                if store.isAPIProvidersEnabled {
+                    APIProvidersSectionView(
+                        store: store,
+                        onEdit: { config in
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                apiEditor.startEditing(
+                                    config,
+                                    hasStoredKey: store.hasStoredAPIKey(for: config.id)
+                                )
+                            }
                         }
-                    }
-                )
+                    )
+                }
             }
 
             Divider()
@@ -228,7 +234,7 @@ struct PopoverRootView: View {
             }
         }
         .padding(14)
-        .frame(width: 340)
+        .frame(width: store.isAPIProvidersEnabled ? 340 : 332)
         .fixedSize(horizontal: false, vertical: true)
     }
 }

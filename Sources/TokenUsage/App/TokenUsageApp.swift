@@ -77,7 +77,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             scanner: CodexSessionScanner(sessionsRootPath: CodexSessionScanner.defaultSessionsPath)
         )
 
-        let store = UsageStore(providers: [geminiProvider, codexProvider], userDefaults: defaults)
+        let store = UsageStore(
+            providers: [geminiProvider, codexProvider],
+            userDefaults: defaults,
+            enableAPIProviders: false
+        )
         let launchAtLogin = LaunchAtLoginController()
         self.store = store
         self.launchAtLogin = launchAtLogin
