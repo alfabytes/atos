@@ -1,7 +1,7 @@
 # Token Usage — macOS Menu Bar App Design
 
 **Date:** 2026-12-02
-**Project:** `/Users/tentanganakbahagia/.t3/projects/token-usage`
+**Project:** `atos` (AI Token Usage)
 **Status:** Draft (pending builder review & user approval)
 
 ---

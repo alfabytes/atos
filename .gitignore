@@ -1,5 +1,8 @@
 .build/
 .swiftpm/
 build/
+DerivedData/
+*.xcuserstate
 .DS_Store
 .superpowers/
+.vscode/

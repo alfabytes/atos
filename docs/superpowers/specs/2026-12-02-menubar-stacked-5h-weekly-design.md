@@ -1,7 +1,7 @@
 # Stacked 2-Line Menu Bar (5h + Weekly) — Short Design
 
 **Date:** 2026-12-02
-**Project:** `/Users/tentanganakbahagia/.t3/projects/token-usage`
+**Project:** `atos` (AI Token Usage)
 **Status:** Ready for approval
 
 ---
