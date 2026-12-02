@@ -1,5 +1,5 @@
 <p align="left">
-  <img src="assets/icon.svg" width="64" height="64" alt="ATOS logo">
+  <img src="assets/icon.png" width="80" height="80" alt="ATOS logo">
 </p>
 
 # ATOS — AI Token Usage
@@ -42,10 +42,12 @@
 Download the latest Universal macOS `.dmg` (`arm64` + `x86_64`) from [GitHub Releases](https://github.com/alfabytes/atos/releases/latest):
 
 1. Open **`ATOS-1.0.0-universal.dmg`** and drag **`TokenUsage.app`** into **Applications**.
-2. Because this release is ad-hoc signed (no Apple Developer ID notarization yet), clear the browser quarantine attribute before first launch if macOS Gatekeeper blocks it:
-   ```bash
-   xattr -cr /Applications/TokenUsage.app
-   ```
+2. Because this release is ad-hoc signed (not Apple-notarized), macOS Gatekeeper may block first launch. Allow it via either:
+   - **System Settings (GUI):** Click **Done** on the alert, open **System Settings → Privacy & Security → Security**, and click **Open Anyway** next to *TokenUsage*.
+   - **Terminal:**
+     ```bash
+     xattr -cr /Applications/TokenUsage.app
+     ```
 3. Open **TokenUsage.app** from Applications (or Spotlight).
 
 ---
@@ -133,7 +135,8 @@ defaults delete com.tokenusage.app codexBinaryPath
 │   ├── bundle.sh                 # Release build, Info.plist, AppIcon.icns, codesign
 │   └── dmg.sh                    # Packages TokenUsage.app into a compressed .dmg + .sha256
 ├── assets/
-│   ├── icon.svg                  # Source vector icon
+│   ├── icon.png                  # macOS app icon (1024x1024)
+│   ├── icon.svg                  # Vector logo
 │   └── screenshot.png            # Menu bar & popover preview
 └── docs/                         # Architecture specs and implementation plans
 ```

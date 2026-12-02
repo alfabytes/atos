@@ -103,22 +103,28 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Build AppIcon.icns from assets/icon.svg when macOS thumbnailing tools are available
-if [[ -f "$ROOT_DIR/assets/icon.svg" ]] && command -v qlmanage >/dev/null 2>&1 && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
+# Build AppIcon.icns from assets/icon.png (preferred) or assets/icon.svg
+if command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
   TMP_ICON_DIR="$(mktemp -d)"
   trap 'rm -rf "$TMP_ICON_DIR"' EXIT
-  if qlmanage -t -s 1024 -o "$TMP_ICON_DIR" "$ROOT_DIR/assets/icon.svg" >/dev/null 2>&1; then
-    PNG_SRC="$TMP_ICON_DIR/icon.svg.png"
-    if [[ -f "$PNG_SRC" ]]; then
-      ICONSET="$TMP_ICON_DIR/AppIcon.iconset"
-      mkdir -p "$ICONSET"
-      for size in 16 32 128 256 512; do
-        double=$((size * 2))
-        sips -z "$size" "$size" "$PNG_SRC" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null 2>&1 || true
-        sips -z "$double" "$double" "$PNG_SRC" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null 2>&1 || true
-      done
-      iconutil -c icns "$ICONSET" -o "$APP_DIR/Contents/Resources/AppIcon.icns" >/dev/null 2>&1 || true
+  PNG_SRC=""
+  if [[ -f "$ROOT_DIR/assets/icon.png" ]]; then
+    PNG_SRC="$ROOT_DIR/assets/icon.png"
+  elif [[ -f "$ROOT_DIR/assets/icon.svg" ]] && command -v qlmanage >/dev/null 2>&1; then
+    if qlmanage -t -s 1024 -o "$TMP_ICON_DIR" "$ROOT_DIR/assets/icon.svg" >/dev/null 2>&1; then
+      PNG_SRC="$TMP_ICON_DIR/icon.svg.png"
     fi
+  fi
+
+  if [[ -n "$PNG_SRC" && -f "$PNG_SRC" ]]; then
+    ICONSET="$TMP_ICON_DIR/AppIcon.iconset"
+    mkdir -p "$ICONSET"
+    for size in 16 32 128 256 512; do
+      double=$((size * 2))
+      sips -z "$size" "$size" "$PNG_SRC" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null 2>&1 || true
+      sips -z "$double" "$double" "$PNG_SRC" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null 2>&1 || true
+    done
+    iconutil -c icns "$ICONSET" -o "$APP_DIR/Contents/Resources/AppIcon.icns" >/dev/null 2>&1 || true
   fi
 fi
 
