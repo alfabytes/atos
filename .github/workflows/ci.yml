@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    name: Build, Test & Bundle (macOS)
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect Swift toolchain
+        run: |
+          echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+          xcode-select -p
+          swift --version
+
+      - name: Run Swift Testing suite
+        run: swift test --disable-xctest --enable-swift-testing
+
+      - name: Build and verify release app bundle
+        run: |
+          ./scripts/bundle.sh
+          codesign --verify --deep --strict build/ATOS.app

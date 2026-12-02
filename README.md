@@ -4,6 +4,7 @@
 
 # ATOS — AI Token Usage
 
+[![CI](https://github.com/alfabytes/atos/actions/workflows/ci.yml/badge.svg)](https://github.com/alfabytes/atos/actions/workflows/ci.yml)
 [![Swift 6](https://img.shields.io/badge/Swift-6.0-orange.svg)](https://swift.org)
 [![macOS 14+](https://img.shields.io/badge/macOS-14%2B-blue.svg)](https://www.apple.com/macos/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
