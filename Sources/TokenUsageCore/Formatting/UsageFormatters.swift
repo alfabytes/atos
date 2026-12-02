@@ -1,5 +1,24 @@
 import Foundation
 
+public struct MenuBarDualSegment: Sendable, Equatable {
+    public let fiveHourText: String
+    public let fiveHourHealth: QuotaHealth
+    public let weeklyText: String
+    public let weeklyHealth: QuotaHealth
+
+    public init(
+        fiveHourText: String,
+        fiveHourHealth: QuotaHealth,
+        weeklyText: String,
+        weeklyHealth: QuotaHealth
+    ) {
+        self.fiveHourText = fiveHourText
+        self.fiveHourHealth = fiveHourHealth
+        self.weeklyText = weeklyText
+        self.weeklyHealth = weeklyHealth
+    }
+}
+
 public enum UsageFormatters {
     public static func formatTokenCount(_ count: Int64) -> String {
         let value = Double(max(0, count))
@@ -84,5 +103,47 @@ public enum UsageFormatters {
             return ("--", .unavailable)
         }
         return ("\(lowest)%", snapshot.health)
+    }
+
+    public static func menuBarDualSegment(
+        snapshot: ProviderSnapshot?
+    ) -> MenuBarDualSegment {
+        let windows = snapshot?.windows ?? []
+        let fiveHourWindow = windows.first { $0.kind == .fiveHour }
+        let weeklyWindow = windows.first { $0.kind == .weekly }
+
+        let fiveHourText = fiveHourWindow.map { "\($0.remainingPercent)%" } ?? "--"
+        let fiveHourHealth = fiveHourWindow?.health ?? .unavailable
+        let weeklyText = weeklyWindow.map { "\($0.remainingPercent)%" } ?? "--"
+        let weeklyHealth = weeklyWindow?.health ?? .unavailable
+
+        return MenuBarDualSegment(
+            fiveHourText: fiveHourText,
+            fiveHourHealth: fiveHourHealth,
+            weeklyText: weeklyText,
+            weeklyHealth: weeklyHealth
+        )
+    }
+
+    public static func menuBarAccessibilityLabel(
+        snapshots: [ProviderID: ProviderSnapshot]
+    ) -> String {
+        ProviderID.allCases.map { providerID in
+            let name = providerID.defaultDisplayName
+            let seg = menuBarDualSegment(snapshot: snapshots[providerID])
+            let hasFiveHour = seg.fiveHourHealth != .unavailable
+            let hasWeekly = seg.weeklyHealth != .unavailable
+
+            switch (hasFiveHour, hasWeekly) {
+            case (true, true):
+                return "\(name) 5 hour \(seg.fiveHourText), weekly \(seg.weeklyText)"
+            case (true, false):
+                return "\(name) 5 hour \(seg.fiveHourText)"
+            case (false, true):
+                return "\(name) weekly \(seg.weeklyText)"
+            case (false, false):
+                return "\(name) unavailable"
+            }
+        }.joined(separator: "; ")
     }
 }

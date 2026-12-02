@@ -104,3 +104,66 @@ import Testing
     #expect(activeSeg.text == "32%")
     #expect(activeSeg.health == .warning)
 }
+
+@Test func menuBarDualSegmentSplitsFiveHourAndWeeklyWithIndependentHealth() {
+    let missing = UsageFormatters.menuBarDualSegment(snapshot: nil)
+    #expect(missing == MenuBarDualSegment(
+        fiveHourText: "--",
+        fiveHourHealth: .unavailable,
+        weeklyText: "--",
+        weeklyHealth: .unavailable
+    ))
+
+    let mixed = ProviderSnapshot(
+        id: .gemini,
+        displayName: "Gemini Models",
+        planLabel: nil,
+        windows: [
+            QuotaWindow(kind: .weekly, remainingPercent: 83, resetsAt: nil),
+            QuotaWindow(kind: .fiveHour, remainingPercent: 48, resetsAt: nil)
+        ],
+        tokens: .empty,
+        fetchedAt: Date(),
+        isStale: false,
+        errorMessage: nil
+    )
+    let mixedSeg = UsageFormatters.menuBarDualSegment(snapshot: mixed)
+    #expect(mixedSeg.fiveHourText == "48%")
+    #expect(mixedSeg.fiveHourHealth == .warning)
+    #expect(mixedSeg.weeklyText == "83%")
+    #expect(mixedSeg.weeklyHealth == .healthy)
+
+    let weeklyOnly = ProviderSnapshot(
+        id: .gemini,
+        displayName: "Gemini Models",
+        planLabel: nil,
+        windows: [QuotaWindow(kind: .weekly, remainingPercent: 18, resetsAt: nil)],
+        tokens: .empty,
+        fetchedAt: Date(),
+        isStale: false,
+        errorMessage: nil
+    )
+    let weeklyOnlySeg = UsageFormatters.menuBarDualSegment(snapshot: weeklyOnly)
+    #expect(weeklyOnlySeg.fiveHourText == "--")
+    #expect(weeklyOnlySeg.fiveHourHealth == .unavailable)
+    #expect(weeklyOnlySeg.weeklyText == "18%")
+    #expect(weeklyOnlySeg.weeklyHealth == .critical)
+}
+
+@Test func menuBarAccessibilityLabelDescribesBothWindows() {
+    let gemini = ProviderSnapshot(
+        id: .gemini,
+        displayName: "Gemini Models",
+        planLabel: nil,
+        windows: [
+            QuotaWindow(kind: .weekly, remainingPercent: 69, resetsAt: nil),
+            QuotaWindow(kind: .fiveHour, remainingPercent: 71, resetsAt: nil)
+        ],
+        tokens: .empty,
+        fetchedAt: Date(),
+        isStale: false,
+        errorMessage: nil
+    )
+    let label = UsageFormatters.menuBarAccessibilityLabel(snapshots: [.gemini: gemini])
+    #expect(label == "Gemini Models 5 hour 71%, weekly 69%; Codex unavailable")
+}
