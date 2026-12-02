@@ -49,7 +49,6 @@ enum MenuBarStatusRenderer {
             // to both light and dark menu bar appearances without turning muddy gray in VibrantDark.
             let resolvedLabel = NSColor.labelColor
             let prefixColor = resolvedLabel.withAlphaComponent(0.74)
-            let secondaryValueColor = resolvedLabel.withAlphaComponent(0.86)
             let unavailableColor = resolvedLabel.withAlphaComponent(0.62)
             let dividerColor = resolvedLabel.withAlphaComponent(0.34).cgColor
 
@@ -85,10 +84,7 @@ enum MenuBarStatusRenderer {
                     health: spec.segment.fiveHourHealth,
                     valueFont: fiveHourValueFont,
                     prefixColor: prefixColor,
-                    primaryColor: resolvedLabel,
-                    secondaryHealthyColor: secondaryValueColor,
-                    unavailableColor: unavailableColor,
-                    isSecondaryHealthy: false
+                    unavailableColor: unavailableColor
                 )
                 let bottomLine = makeLine(
                     prefix: "7d ",
@@ -96,10 +92,7 @@ enum MenuBarStatusRenderer {
                     health: spec.segment.weeklyHealth,
                     valueFont: weeklyValueFont,
                     prefixColor: prefixColor,
-                    primaryColor: resolvedLabel,
-                    secondaryHealthyColor: secondaryValueColor,
-                    unavailableColor: unavailableColor,
-                    isSecondaryHealthy: true
+                    unavailableColor: unavailableColor
                 )
 
                 let lineStep: CGFloat = 9.5
@@ -131,10 +124,7 @@ enum MenuBarStatusRenderer {
         health: QuotaHealth,
         valueFont: NSFont,
         prefixColor: NSColor,
-        primaryColor: NSColor,
-        secondaryHealthyColor: NSColor,
-        unavailableColor: NSColor,
-        isSecondaryHealthy: Bool
+        unavailableColor: NSColor
     ) -> NSAttributedString {
         let line = NSMutableAttributedString()
         line.append(NSAttributedString(
@@ -148,7 +138,7 @@ enum MenuBarStatusRenderer {
         let valueColor: NSColor
         switch health {
         case .healthy:
-            valueColor = isSecondaryHealthy ? secondaryHealthyColor : primaryColor
+            valueColor = .systemGreen
         case .warning:
             valueColor = .systemOrange
         case .critical:
