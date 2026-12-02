@@ -37,6 +37,7 @@ private struct HeaderIconChrome<Content: View>: View {
 struct PopoverRootView: View {
     @ObservedObject var store: UsageStore
     @ObservedObject var launchAtLogin: LaunchAtLoginController
+    @StateObject private var apiEditor = APIProviderEditorState()
     let onQuit: () -> Void
 
     private var subtitleText: String {
@@ -68,6 +69,24 @@ struct PopoverRootView: View {
                 Spacer()
 
                 HStack(spacing: 6) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            if apiEditor.isPresented {
+                                apiEditor.isPresented = false
+                            } else {
+                                apiEditor.startNew(preset: .openRouter)
+                            }
+                        }
+                    } label: {
+                        HeaderIconChrome {
+                            Image(systemName: "plus")
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
+                    .help("Add API provider")
+
                     Button {
                         Task { await store.refreshAll() }
                     } label: {
@@ -116,6 +135,12 @@ struct PopoverRootView: View {
 
                         Divider()
 
+                        Button("Add API Provider…") {
+                            withAnimation(.easeInOut(duration: 0.16)) {
+                                apiEditor.startNew(preset: .openRouter)
+                            }
+                        }
+
                         Button("Refresh Now") {
                             Task { await store.refreshAll() }
                         }
@@ -139,6 +164,25 @@ struct PopoverRootView: View {
 
             Divider()
 
+            if apiEditor.isPresented {
+                APIProviderEditorView(
+                    editor: apiEditor,
+                    onSave: { config, secretUpdate in
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            apiEditor.isPresented = false
+                        }
+                        Task {
+                            await store.upsertAPIProvider(config, secretUpdate: secretUpdate)
+                        }
+                    },
+                    onCancel: {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            apiEditor.isPresented = false
+                        }
+                    }
+                )
+            }
+
             // Provider sections
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(ProviderID.allCases.enumerated()), id: \.element) { index, providerID in
@@ -151,6 +195,18 @@ struct PopoverRootView: View {
                         store: store
                     )
                 }
+
+                APIProvidersSectionView(
+                    store: store,
+                    onEdit: { config in
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            apiEditor.startEditing(
+                                config,
+                                hasStoredKey: store.hasStoredAPIKey(for: config.id)
+                            )
+                        }
+                    }
+                )
             }
 
             Divider()
@@ -172,7 +228,7 @@ struct PopoverRootView: View {
             }
         }
         .padding(14)
-        .frame(width: 332)
+        .frame(width: 340)
         .fixedSize(horizontal: false, vertical: true)
     }
 }

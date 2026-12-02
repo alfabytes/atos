@@ -19,6 +19,20 @@ public struct MenuBarDualSegment: Sendable, Equatable {
     }
 }
 
+public struct MenuBarAPISegment: Sendable, Equatable, Identifiable {
+    public let id: UUID
+    public let shortTag: String
+    public let valueText: String
+    public let health: QuotaHealth
+
+    public init(id: UUID, shortTag: String, valueText: String, health: QuotaHealth) {
+        self.id = id
+        self.shortTag = shortTag
+        self.valueText = valueText
+        self.health = health
+    }
+}
+
 public enum UsageFormatters {
     public static func formatTokenCount(_ count: Int64) -> String {
         let value = Double(max(0, count))
@@ -125,10 +139,100 @@ public enum UsageFormatters {
         )
     }
 
+    public static func formatCurrency(
+        _ amount: Double,
+        currency: APICurrency,
+        compactForMenuBar: Bool = false
+    ) -> String {
+        let sign = amount < 0 ? "-" : ""
+        let magnitude = abs(amount)
+
+        switch currency {
+        case .usd:
+            if compactForMenuBar {
+                if magnitude >= 1_000 {
+                    return "\(sign)$\(formatScaled(magnitude / 1_000, suffix: "k"))"
+                }
+                return "\(sign)" + String(format: "$%.2f", magnitude)
+            }
+            if magnitude > 0 && magnitude < 0.01 {
+                return "\(sign)" + String(format: "$%.3f", magnitude)
+            }
+            return "\(sign)" + String(format: "$%.2f", magnitude)
+
+        case .idr:
+            if compactForMenuBar {
+                if magnitude >= 1_000_000 {
+                    return "\(sign)Rp\(formatScaled(magnitude / 1_000_000, suffix: "M"))"
+                }
+                if magnitude >= 1_000 {
+                    return "\(sign)Rp\(formatScaled(magnitude / 1_000, suffix: "k"))"
+                }
+                return "\(sign)Rp\(Int(magnitude.rounded()))"
+            }
+            return "\(sign)Rp \(formatDotGroupedInteger(Int64(magnitude.rounded())))"
+        }
+    }
+
+    private static func formatDotGroupedInteger(_ value: Int64) -> String {
+        let digits = String(max(0, value))
+        guard digits.count > 3 else { return digits }
+        var result = ""
+        for (offset, char) in digits.reversed().enumerated() {
+            if offset > 0 && offset % 3 == 0 {
+                result.append(".")
+            }
+            result.append(char)
+        }
+        return String(result.reversed())
+    }
+
+    public static func menuBarAPISegment(
+        config: APIProviderConfig,
+        snapshot: APIUsageSnapshot?
+    ) -> MenuBarAPISegment {
+        let tag = config.normalizedShortTag
+        guard let snapshot else {
+            return MenuBarAPISegment(id: config.id, shortTag: tag, valueText: "--", health: .unavailable)
+        }
+        if let remaining = snapshot.remainingCredits {
+            return MenuBarAPISegment(
+                id: config.id,
+                shortTag: tag,
+                valueText: formatCurrency(remaining, currency: snapshot.currency, compactForMenuBar: true),
+                health: snapshot.health
+            )
+        }
+        if let todaySpend = snapshot.todaySpend {
+            return MenuBarAPISegment(
+                id: config.id,
+                shortTag: tag,
+                valueText: formatCurrency(todaySpend, currency: snapshot.currency, compactForMenuBar: true),
+                health: .healthy
+            )
+        }
+        if let totalSpend = snapshot.totalSpend {
+            return MenuBarAPISegment(
+                id: config.id,
+                shortTag: tag,
+                valueText: formatCurrency(totalSpend, currency: snapshot.currency, compactForMenuBar: true),
+                health: .healthy
+            )
+        }
+        return MenuBarAPISegment(id: config.id, shortTag: tag, valueText: "--", health: .unavailable)
+    }
+
     public static func menuBarAccessibilityLabel(
         snapshots: [ProviderID: ProviderSnapshot]
     ) -> String {
-        ProviderID.allCases.map { providerID in
+        menuBarAccessibilityLabel(snapshots: snapshots, pinnedAPISegments: [])
+    }
+
+    public static func menuBarAccessibilityLabel(
+        snapshots: [ProviderID: ProviderSnapshot],
+        pinnedAPISegments: [MenuBarAPISegment]
+    ) -> String {
+        let base = ProviderID.allCases.map { providerID in
             let name = providerID.defaultDisplayName
             let seg = menuBarDualSegment(snapshot: snapshots[providerID])
             let hasFiveHour = seg.fiveHourHealth != .unavailable
@@ -144,6 +248,10 @@ public enum UsageFormatters {
             case (false, false):
                 return "\(name) unavailable"
             }
-        }.joined(separator: "; ")
+        }
+        let api = pinnedAPISegments.map { seg in
+            seg.health == .unavailable ? "\(seg.shortTag) unavailable" : "\(seg.shortTag) \(seg.valueText)"
+        }
+        return (base + api).joined(separator: "; ")
     }
 }

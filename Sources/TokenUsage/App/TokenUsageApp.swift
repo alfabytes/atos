@@ -86,7 +86,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.action = #selector(togglePopover(_:))
             button.target = self
             button.sendAction(on: [.leftMouseDown, .rightMouseUp])
-            updateStatusBarButton(button, snapshots: store.snapshots)
+            updateStatusBarButton(
+                button,
+                snapshots: store.snapshots,
+                apiSegments: store.pinnedAPISegments
+            )
         }
         self.statusItem = statusItem
 
@@ -105,10 +109,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.contentViewController = hostingController
         self.popover = popover
 
-        store.$snapshots
+        Publishers.CombineLatest3(store.$snapshots, store.$apiSnapshots, store.$apiConfigs)
             .receive(on: RunLoop.main)
-            .sink { [weak self] snapshots in
-                self?.updateStatusBarTitle(snapshots: snapshots)
+            .sink { [weak self] snapshots, _, _ in
+                guard let self, let store = self.store else { return }
+                self.updateStatusBarTitle(
+                    snapshots: snapshots,
+                    apiSegments: store.pinnedAPISegments
+                )
             }
             .store(in: &cancellables)
 
@@ -159,16 +167,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    private func updateStatusBarTitle(snapshots: [ProviderID: ProviderSnapshot]) {
+    private func updateStatusBarTitle(
+        snapshots: [ProviderID: ProviderSnapshot],
+        apiSegments: [MenuBarAPISegment]
+    ) {
         guard let button = statusItem?.button else { return }
-        updateStatusBarButton(button, snapshots: snapshots)
+        updateStatusBarButton(button, snapshots: snapshots, apiSegments: apiSegments)
     }
 
-    private func updateStatusBarButton(_ button: NSStatusBarButton, snapshots: [ProviderID: ProviderSnapshot]) {
+    private func updateStatusBarButton(
+        _ button: NSStatusBarButton,
+        snapshots: [ProviderID: ProviderSnapshot],
+        apiSegments: [MenuBarAPISegment]
+    ) {
         button.attributedTitle = NSAttributedString()
-        button.image = MenuBarStatusRenderer.renderImage(snapshots: snapshots)
+        button.image = MenuBarStatusRenderer.renderImage(
+            snapshots: snapshots,
+            apiSegments: apiSegments
+        )
         button.imagePosition = .imageOnly
-        button.setAccessibilityLabel(UsageFormatters.menuBarAccessibilityLabel(snapshots: snapshots))
+        button.setAccessibilityLabel(
+            UsageFormatters.menuBarAccessibilityLabel(
+                snapshots: snapshots,
+                pinnedAPISegments: apiSegments
+            )
+        )
     }
 }
 

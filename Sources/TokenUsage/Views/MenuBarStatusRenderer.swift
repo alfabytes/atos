@@ -23,7 +23,22 @@ enum MenuBarStatusRenderer {
         let lineHeight: CGFloat
     }
 
-    static func renderImage(snapshots: [ProviderID: ProviderSnapshot]) -> NSImage {
+    private struct APIColumnSpec {
+        let segment: MenuBarAPISegment
+        let tagWidth: CGFloat
+        let tagHeight: CGFloat
+        let valueWidth: CGFloat
+        let valueHeight: CGFloat
+
+        var textWidth: CGFloat {
+            ceil(max(tagWidth, valueWidth))
+        }
+    }
+
+    static func renderImage(
+        snapshots: [ProviderID: ProviderSnapshot],
+        apiSegments: [MenuBarAPISegment] = []
+    ) -> NSImage {
         let specs: [ColumnSpec] = ProviderID.allCases.map { providerID in
             let seg = UsageFormatters.menuBarDualSegment(snapshot: snapshots[providerID])
             let topMeasure = measureLine(prefix: "5h ", value: seg.fiveHourText, valueFont: fiveHourValueFont)
@@ -36,11 +51,27 @@ enum MenuBarStatusRenderer {
             )
         }
 
+        let apiSpecs: [APIColumnSpec] = apiSegments.map { seg in
+            let tagMeasure = (seg.shortTag as NSString).size(withAttributes: [.font: prefixFont])
+            let valueMeasure = (seg.valueText as NSString).size(withAttributes: [.font: fiveHourValueFont])
+            return APIColumnSpec(
+                segment: seg,
+                tagWidth: tagMeasure.width,
+                tagHeight: tagMeasure.height,
+                valueWidth: valueMeasure.width,
+                valueHeight: valueMeasure.height
+            )
+        }
+
         let providersWidth = specs.reduce(CGFloat(0)) { partial, spec in
             partial + logoSize + logoTextGap + spec.textWidth
         }
-        let separatorsWidth = CGFloat(max(0, specs.count - 1)) * (dividerGap * 2 + dividerWidth)
-        let totalWidth = ceil(outerPadding * 2 + providersWidth + separatorsWidth)
+        let apiWidth = apiSpecs.reduce(CGFloat(0)) { partial, spec in
+            partial + logoSize + logoTextGap + spec.textWidth
+        }
+        let totalColumns = specs.count + apiSpecs.count
+        let separatorsWidth = CGFloat(max(0, totalColumns - 1)) * (dividerGap * 2 + dividerWidth)
+        let totalWidth = ceil(outerPadding * 2 + providersWidth + apiWidth + separatorsWidth)
 
         let image = NSImage(size: NSSize(width: totalWidth, height: barHeight), flipped: true) { bounds in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
@@ -57,16 +88,7 @@ enum MenuBarStatusRenderer {
 
             for (idx, spec) in specs.enumerated() {
                 if idx > 0 {
-                    cursorX += dividerGap
-                    let divRect = CGRect(
-                        x: cursorX,
-                        y: (bounds.height - dividerHeight) / 2.0,
-                        width: dividerWidth,
-                        height: dividerHeight
-                    )
-                    ctx.setFillColor(dividerColor)
-                    ctx.fill(divRect)
-                    cursorX += dividerWidth + dividerGap
+                    drawDivider(cursorX: &cursorX, boundsHeight: bounds.height, context: ctx, color: dividerColor)
                 }
 
                 let logoRect = CGRect(x: cursorX, y: logoY, width: logoSize, height: logoSize)
@@ -106,10 +128,120 @@ enum MenuBarStatusRenderer {
                 cursorX += spec.textWidth
             }
 
+            for apiSpec in apiSpecs {
+                drawDivider(cursorX: &cursorX, boundsHeight: bounds.height, context: ctx, color: dividerColor)
+
+                let logoRect = CGRect(x: cursorX, y: logoY, width: logoSize, height: logoSize)
+                drawRouterGlyph(in: logoRect, context: ctx, strokeColor: resolvedLabel.cgColor)
+                cursorX += logoSize + logoTextGap
+
+                let tagAttr = NSAttributedString(
+                    string: apiSpec.segment.shortTag,
+                    attributes: [
+                        .font: prefixFont,
+                        .foregroundColor: prefixColor
+                    ]
+                )
+                let valAttr = NSAttributedString(
+                    string: apiSpec.segment.valueText,
+                    attributes: [
+                        .font: fiveHourValueFont,
+                        .foregroundColor: valueColor(for: apiSpec.segment.health, unavailableColor: unavailableColor)
+                    ]
+                )
+
+                let lineStep: CGFloat = 9.5
+                let blockHeight = lineStep + apiSpec.valueHeight
+                let topY = (bounds.height - blockHeight) / 2.0
+                let bottomY = topY + lineStep
+
+                tagAttr.draw(at: NSPoint(x: cursorX, y: topY))
+                valAttr.draw(at: NSPoint(x: cursorX, y: bottomY))
+
+                cursorX += apiSpec.textWidth
+            }
+
             return true
         }
         image.isTemplate = false
         return image
+    }
+
+    private static func drawDivider(
+        cursorX: inout CGFloat,
+        boundsHeight: CGFloat,
+        context ctx: CGContext,
+        color: CGColor
+    ) {
+        cursorX += dividerGap
+        let divRect = CGRect(
+            x: cursorX,
+            y: (boundsHeight - dividerHeight) / 2.0,
+            width: dividerWidth,
+            height: dividerHeight
+        )
+        ctx.setFillColor(color)
+        ctx.fill(divRect)
+        cursorX += dividerWidth + dividerGap
+    }
+
+    private static func drawRouterGlyph(in rect: CGRect, context ctx: CGContext, strokeColor: CGColor) {
+        ctx.saveGState()
+        ctx.setShouldAntialias(true)
+        ctx.setStrokeColor(strokeColor)
+        ctx.setLineWidth(1.35)
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+
+        // Two clean branching router paths inside rect
+        let leftX = rect.minX + rect.width * 0.14
+        let midX = rect.minX + rect.width * 0.50
+        let rightX = rect.maxX - rect.width * 0.14
+        let topY = rect.minY + rect.height * 0.25
+        let midY = rect.midY
+        let botY = rect.maxY - rect.height * 0.25
+
+        ctx.move(to: CGPoint(x: leftX, y: botY))
+        ctx.addLine(to: CGPoint(x: midX, y: topY))
+        ctx.addLine(to: CGPoint(x: rightX, y: topY))
+        ctx.strokePath()
+
+        ctx.move(to: CGPoint(x: leftX, y: topY))
+        ctx.addLine(to: CGPoint(x: midX, y: botY))
+        ctx.addLine(to: CGPoint(x: rightX, y: botY))
+        ctx.strokePath()
+
+        // Arrow tips on right
+        let arrowSize = rect.width * 0.16
+        ctx.move(to: CGPoint(x: rightX - arrowSize, y: topY - arrowSize * 0.75))
+        ctx.addLine(to: CGPoint(x: rightX, y: topY))
+        ctx.addLine(to: CGPoint(x: rightX - arrowSize, y: topY + arrowSize * 0.75))
+        ctx.strokePath()
+
+        ctx.move(to: CGPoint(x: rightX - arrowSize, y: botY - arrowSize * 0.75))
+        ctx.addLine(to: CGPoint(x: rightX, y: botY))
+        ctx.addLine(to: CGPoint(x: rightX - arrowSize, y: botY + arrowSize * 0.75))
+        ctx.strokePath()
+
+        // Subtle center dot/hub
+        let dotR: CGFloat = 0.8
+        ctx.setFillColor(strokeColor)
+        ctx.fillEllipse(in: CGRect(x: midX - dotR, y: midY - dotR, width: dotR * 2, height: dotR * 2))
+
+        ctx.restoreGState()
+    }
+
+    private static func valueColor(for health: QuotaHealth, unavailableColor: NSColor) -> NSColor {
+        switch health {
+        case .healthy:
+            return .systemGreen
+        case .warning:
+            return .systemOrange
+        case .critical:
+            return .systemRed
+        case .unavailable:
+            return unavailableColor
+        }
     }
 
     private static func measureLine(prefix: String, value: String, valueFont: NSFont) -> NSSize {
@@ -135,17 +267,7 @@ enum MenuBarStatusRenderer {
             ]
         ))
 
-        let valueColor: NSColor
-        switch health {
-        case .healthy:
-            valueColor = .systemGreen
-        case .warning:
-            valueColor = .systemOrange
-        case .critical:
-            valueColor = .systemRed
-        case .unavailable:
-            valueColor = unavailableColor
-        }
+        let valueColor = valueColor(for: health, unavailableColor: unavailableColor)
 
         line.append(NSAttributedString(
             string: value,
