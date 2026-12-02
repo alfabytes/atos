@@ -59,7 +59,7 @@ struct PopoverRootView: View {
             // Header
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Token Usage")
+                    Text("ATOS")
                         .font(.system(size: 14, weight: .semibold))
                     Text(subtitleText)
                         .font(.system(size: 11))
@@ -149,7 +149,7 @@ struct PopoverRootView: View {
                             Task { await store.refreshAll() }
                         }
 
-                        Button("Quit Token Usage") {
+                        Button("Quit ATOS") {
                             onQuit()
                         }
                     } label: {

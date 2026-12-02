@@ -20,7 +20,7 @@ body:
       label: Steps to reproduce
       description: How can we reproduce the issue?
       placeholder: |
-        1. Launch TokenUsage.app
+        1. Launch ATOS.app
         2. Click the menu bar item...
     validations:
       required: true

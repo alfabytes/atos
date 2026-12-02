@@ -41,14 +41,14 @@
 
 Download the latest Universal macOS `.dmg` (`arm64` + `x86_64`) from [GitHub Releases](https://github.com/alfabytes/atos/releases/latest):
 
-1. Open **`ATOS-1.0.0-universal.dmg`** and drag **`TokenUsage.app`** into **Applications**.
+1. Open **`ATOS-1.0.0-universal.dmg`** and drag **`ATOS.app`** into **Applications**.
 2. Because this release is ad-hoc signed (not Apple-notarized), macOS Gatekeeper may block first launch. Allow it via either:
-   - **System Settings (GUI):** Click **Done** on the alert, open **System Settings → Privacy & Security → Security**, and click **Open Anyway** next to *TokenUsage*.
+   - **System Settings (GUI):** Click **Done** on the alert, open **System Settings → Privacy & Security → Security**, and click **Open Anyway** next to *ATOS*.
    - **Terminal:**
      ```bash
-     xattr -cr /Applications/TokenUsage.app
+     xattr -cr /Applications/ATOS.app
      ```
-3. Open **TokenUsage.app** from Applications (or Spotlight).
+3. Open **ATOS.app** from Applications (or Spotlight).
 
 ---
 
@@ -71,7 +71,7 @@ swift test --disable-xctest --enable-swift-testing
 
 ```bash
 ./scripts/bundle.sh
-open build/TokenUsage.app
+open build/ATOS.app
 ```
 
 ### 4. Package as a `.dmg` installer (optional)
@@ -84,12 +84,12 @@ open build/TokenUsage.app
 ./scripts/dmg.sh --universal
 ```
 
-> **Note on downloaded `.dmg` builds:** Release `.dmg` builds without an Apple Developer ID signature are ad-hoc signed. If macOS Gatekeeper blocks a downloaded build, run `xattr -cr /Applications/TokenUsage.app` after dragging it to Applications (or build locally from source).
+> **Note on downloaded `.dmg` builds:** Release `.dmg` builds without an Apple Developer ID signature are ad-hoc signed. If macOS Gatekeeper blocks a downloaded build, allow it via **System Settings → Privacy & Security → Open Anyway** or run `xattr -cr /Applications/ATOS.app` after dragging it to Applications.
 
 ### 5. Install to Applications (optional)
 
 ```bash
-cp -R build/TokenUsage.app /Applications/TokenUsage.app
+cp -R build/ATOS.app /Applications/ATOS.app
 ```
 
 ---
@@ -101,15 +101,15 @@ cp -R build/TokenUsage.app /Applications/TokenUsage.app
 The app automatically searches `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, and `PATH`. To override either CLI path:
 
 ```bash
-defaults write com.tokenusage.app agyBinaryPath /path/to/agy
-defaults write com.tokenusage.app codexBinaryPath /path/to/codex
+defaults write com.alfabytes.atos agyBinaryPath /path/to/agy
+defaults write com.alfabytes.atos codexBinaryPath /path/to/codex
 ```
 
 Clear overrides at any time:
 
 ```bash
-defaults delete com.tokenusage.app agyBinaryPath
-defaults delete com.tokenusage.app codexBinaryPath
+defaults delete com.alfabytes.atos agyBinaryPath
+defaults delete com.alfabytes.atos codexBinaryPath
 ```
 
 ---
@@ -133,7 +133,7 @@ defaults delete com.tokenusage.app codexBinaryPath
 │   └── TokenUsageCoreTests/      # Swift Testing unit test suite
 ├── scripts/
 │   ├── bundle.sh                 # Release build, Info.plist, AppIcon.icns, codesign
-│   └── dmg.sh                    # Packages TokenUsage.app into a compressed .dmg + .sha256
+│   └── dmg.sh                    # Packages ATOS.app into a compressed .dmg + .sha256
 ├── assets/
 │   ├── icon.png                  # macOS app icon (1024x1024)
 │   ├── icon.svg                  # Vector logo

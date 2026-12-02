@@ -30,7 +30,7 @@ Usage: ./scripts/bundle.sh [options]
 
 Options:
   --universal         Build a Universal macOS binary (arm64 + x86_64)
-  --dmg               Also package build/TokenUsage.app into a .dmg via scripts/dmg.sh
+  --dmg               Also package build/ATOS.app into a .dmg via scripts/dmg.sh
   --version <ver>     Override CFBundleShortVersionString (default: 1.0.0)
   -h, --help          Show this help message
 USAGE
@@ -61,12 +61,12 @@ if [[ ! -x "$EXECUTABLE" ]]; then
   exit 1
 fi
 
-APP_DIR="$ROOT_DIR/build/TokenUsage.app"
+APP_DIR="$ROOT_DIR/build/ATOS.app"
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 
-cp "$EXECUTABLE" "$APP_DIR/Contents/MacOS/TokenUsage"
-chmod +x "$APP_DIR/Contents/MacOS/TokenUsage"
+cp "$EXECUTABLE" "$APP_DIR/Contents/MacOS/ATOS"
+chmod +x "$APP_DIR/Contents/MacOS/ATOS"
 
 cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -76,17 +76,17 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleDisplayName</key>
-  <string>Token Usage</string>
+  <string>ATOS</string>
   <key>CFBundleExecutable</key>
-  <string>TokenUsage</string>
+  <string>ATOS</string>
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
-  <string>com.tokenusage.app</string>
+  <string>com.alfabytes.atos</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>Token Usage</string>
+  <string>ATOS</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -139,7 +139,7 @@ codesign --verify --deep --strict "$APP_DIR"
 echo ""
 echo "Built: $APP_DIR (v${APP_VERSION})"
 echo "Run:     open \"$APP_DIR\""
-echo "Install: cp -R \"$APP_DIR\" /Applications/TokenUsage.app"
+echo "Install: cp -R \"$APP_DIR\" /Applications/ATOS.app"
 
 if [[ "$BUILD_DMG" -eq 1 ]]; then
   "$ROOT_DIR/scripts/dmg.sh" --skip-bundle

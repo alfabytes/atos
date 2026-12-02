@@ -27,12 +27,12 @@ swift test --disable-xctest --enable-swift-testing
 
 ### Building the App Bundle & DMG
 
-To build a release `.app` bundle at `build/TokenUsage.app`:
+To build a release `.app` bundle at `build/ATOS.app`:
 
 ```bash
 ./scripts/bundle.sh
-codesign --verify --deep --strict build/TokenUsage.app
-open build/TokenUsage.app
+codesign --verify --deep --strict build/ATOS.app
+open build/ATOS.app
 ```
 
 To package a distributable `.dmg` (and SHA-256 checksum) in `build/`:
@@ -60,7 +60,7 @@ To package a distributable `.dmg` (and SHA-256 checksum) in `build/`:
    ```bash
    swift test --disable-xctest --enable-swift-testing
    ./scripts/bundle.sh
-   codesign --verify --deep --strict build/TokenUsage.app
+   codesign --verify --deep --strict build/ATOS.app
    ```
 4. Open a pull request describing *what* changed, *why*, and how you verified it (include screenshots for UI changes).
 

@@ -28,7 +28,7 @@ Usage: ./scripts/dmg.sh [options]
 Options:
   --universal         Build a Universal macOS .dmg (arm64 + x86_64)
   --version <ver>     Override app/DMG version (default: 1.0.0)
-  --skip-bundle       Package existing build/TokenUsage.app without rebuilding
+  --skip-bundle       Package existing build/ATOS.app without rebuilding
   -h, --help          Show this help message
 USAGE
       exit 0
@@ -48,8 +48,8 @@ if [[ "$SKIP_BUNDLE" -eq 0 ]]; then
   fi
 fi
 
-APP_DIR="$ROOT_DIR/build/TokenUsage.app"
-EXECUTABLE="$APP_DIR/Contents/MacOS/TokenUsage"
+APP_DIR="$ROOT_DIR/build/ATOS.app"
+EXECUTABLE="$APP_DIR/Contents/MacOS/ATOS"
 PLIST="$APP_DIR/Contents/Info.plist"
 
 if [[ ! -d "$APP_DIR" || ! -x "$EXECUTABLE" || ! -f "$PLIST" ]]; then
@@ -72,14 +72,21 @@ SHA_PATH="${DMG_PATH}.sha256"
 STAGE_DIR="$(mktemp -d)"
 trap 'rm -rf "$STAGE_DIR"' EXIT
 
-ditto "$APP_DIR" "$STAGE_DIR/TokenUsage.app"
+ditto "$APP_DIR" "$STAGE_DIR/ATOS.app"
 ln -s /Applications "$STAGE_DIR/Applications"
+
+if [[ -f "$APP_DIR/Contents/Resources/AppIcon.icns" ]]; then
+  cp "$APP_DIR/Contents/Resources/AppIcon.icns" "$STAGE_DIR/.VolumeIcon.icns"
+  if command -v SetFile >/dev/null 2>&1; then
+    SetFile -a C "$STAGE_DIR" || true
+  fi
+fi
 
 rm -f "$DMG_PATH" "$SHA_PATH"
 
 echo "Creating $DMG_NAME..."
 hdiutil create \
-  -volname "ATOS - AI Token Usage" \
+  -volname "ATOS" \
   -srcfolder "$STAGE_DIR" \
   -ov \
   -format UDZO \

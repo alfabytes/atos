@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.0.0] - 2026-12-02
 
 ### Added
-- Native macOS menu bar utility (`TokenUsage.app`) built with AppKit (`NSStatusItem`, `NSPopover`) and SwiftUI.
+- Native macOS menu bar utility (`ATOS.app`) built with AppKit (`NSStatusItem`, `NSPopover`) and SwiftUI.
 - Stacked 2-line menu bar indicator showing `5h` and `7d` remaining quota percentages per provider with color-coded health thresholds and official Gemini & OpenAI brand logos.
 - Gemini (Antigravity) quota fetching via `agy --print /usage --output-format json` and read-only token aggregation from `~/.t3/userdata/statev2.sqlite`.
 - Codex quota fetching via `codex -s read-only -a never app-server` (`account/rateLimits/read`) with fallback to cached `~/.codex/sessions/**/*.jsonl` limits and token aggregation.

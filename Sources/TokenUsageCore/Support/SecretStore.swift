@@ -51,7 +51,7 @@ public final class InMemorySecretStore: SecretStore, @unchecked Sendable {
 public final class KeychainSecretStore: SecretStore, @unchecked Sendable {
     private let service: String
 
-    public init(service: String = "com.tokenusage.app.api-keys") {
+    public init(service: String = "com.alfabytes.atos.api-keys") {
         self.service = service
     }
 
