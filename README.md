@@ -55,7 +55,19 @@ swift test --disable-xctest --enable-swift-testing
 open build/TokenUsage.app
 ```
 
-### 4. Install to Applications (optional)
+### 4. Package as a `.dmg` installer (optional)
+
+```bash
+# Host architecture (e.g. build/ATOS-1.0.0-arm64.dmg)
+./scripts/dmg.sh
+
+# Universal binary (arm64 + x86_64 -> build/ATOS-1.0.0-universal.dmg)
+./scripts/dmg.sh --universal
+```
+
+> **Note on downloaded `.dmg` builds:** Release `.dmg` builds without an Apple Developer ID signature are ad-hoc signed. If macOS Gatekeeper blocks a downloaded build, run `xattr -cr /Applications/TokenUsage.app` after dragging it to Applications (or build locally from source).
+
+### 5. Install to Applications (optional)
 
 ```bash
 cp -R build/TokenUsage.app /Applications/TokenUsage.app
@@ -101,7 +113,8 @@ defaults delete com.tokenusage.app codexBinaryPath
 ├── Tests/
 │   └── TokenUsageCoreTests/      # Swift Testing unit test suite
 ├── scripts/
-│   └── bundle.sh                 # Release build, Info.plist, AppIcon.icns, ad-hoc codesign
+│   ├── bundle.sh                 # Release build, Info.plist, AppIcon.icns, codesign
+│   └── dmg.sh                    # Packages TokenUsage.app into a compressed .dmg + .sha256
 ├── assets/
 │   └── icon.svg                  # Source vector icon
 └── docs/                         # Architecture specs and implementation plans

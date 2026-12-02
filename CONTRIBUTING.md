@@ -25,7 +25,7 @@ This project uses **Swift Testing** (`import Testing`):
 swift test --disable-xctest --enable-swift-testing
 ```
 
-### Building the App Bundle
+### Building the App Bundle & DMG
 
 To build a release `.app` bundle at `build/TokenUsage.app`:
 
@@ -33,6 +33,12 @@ To build a release `.app` bundle at `build/TokenUsage.app`:
 ./scripts/bundle.sh
 codesign --verify --deep --strict build/TokenUsage.app
 open build/TokenUsage.app
+```
+
+To package a distributable `.dmg` (and SHA-256 checksum) in `build/`:
+
+```bash
+./scripts/dmg.sh --universal
 ```
 
 ---

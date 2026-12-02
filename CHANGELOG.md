@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Open-source repository setup: MIT `LICENSE`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, issue/PR templates, and GitHub Actions CI workflow.
+- Open-source repository setup: MIT `LICENSE`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, issue/PR templates, and GitHub Actions CI/Release workflows.
+- DMG packaging via `scripts/dmg.sh` (and `scripts/bundle.sh --dmg`) with `--universal` (`arm64` + `x86_64`) support and SHA-256 checksums.
 
 ## [1.0.0] - 2026-12-02
 

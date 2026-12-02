@@ -4,10 +4,56 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-echo "Building TokenUsage (release)..."
-swift build -c release
+UNIVERSAL=0
+BUILD_DMG=0
+APP_VERSION="${APP_VERSION:-1.0.0}"
+BUILD_NUMBER="${BUILD_NUMBER:-1}"
+CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
 
-BIN_DIR="$(swift build -c release --show-bin-path)"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --universal)
+      UNIVERSAL=1
+      shift
+      ;;
+    --dmg)
+      BUILD_DMG=1
+      shift
+      ;;
+    --version)
+      APP_VERSION="$2"
+      shift 2
+      ;;
+    -h|--help)
+      cat <<'USAGE'
+Usage: ./scripts/bundle.sh [options]
+
+Options:
+  --universal         Build a Universal macOS binary (arm64 + x86_64)
+  --dmg               Also package build/TokenUsage.app into a .dmg via scripts/dmg.sh
+  --version <ver>     Override CFBundleShortVersionString (default: 1.0.0)
+  -h, --help          Show this help message
+USAGE
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      exit 1
+      ;;
+  esac
+done
+
+BUILD_ARGS=(-c release)
+if [[ "$UNIVERSAL" -eq 1 ]]; then
+  BUILD_ARGS+=(--arch arm64 --arch x86_64)
+  echo "Building TokenUsage (release, universal arm64 + x86_64)..."
+else
+  echo "Building TokenUsage (release)..."
+fi
+
+swift build "${BUILD_ARGS[@]}"
+
+BIN_DIR="$(swift build "${BUILD_ARGS[@]}" --show-bin-path)"
 EXECUTABLE="$BIN_DIR/TokenUsage"
 
 if [[ ! -x "$EXECUTABLE" ]]; then
@@ -22,7 +68,7 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$EXECUTABLE" "$APP_DIR/Contents/MacOS/TokenUsage"
 chmod +x "$APP_DIR/Contents/MacOS/TokenUsage"
 
-cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
+cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -44,9 +90,9 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.0.0</string>
+  <string>${APP_VERSION}</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>${BUILD_NUMBER}</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>LSUIElement</key>
@@ -76,9 +122,19 @@ if [[ -f "$ROOT_DIR/assets/icon.svg" ]] && command -v qlmanage >/dev/null 2>&1 &
   fi
 fi
 
-codesign --force --deep --sign - "$APP_DIR"
+if [[ "$CODESIGN_IDENTITY" == "-" ]]; then
+  codesign --force --deep --sign - "$APP_DIR"
+else
+  codesign --force --deep --options runtime --timestamp --sign "$CODESIGN_IDENTITY" "$APP_DIR"
+fi
+
+codesign --verify --deep --strict "$APP_DIR"
 
 echo ""
-echo "Built: $APP_DIR"
+echo "Built: $APP_DIR (v${APP_VERSION})"
 echo "Run:     open \"$APP_DIR\""
 echo "Install: cp -R \"$APP_DIR\" /Applications/TokenUsage.app"
+
+if [[ "$BUILD_DMG" -eq 1 ]]; then
+  "$ROOT_DIR/scripts/dmg.sh" --skip-bundle
+fi
