@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import QuartzCore
 import ServiceManagement
 import SwiftUI
 import TokenUsageCore
@@ -46,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var cancellables: Set<AnyCancellable> = []
     private var wakeObserver: NSObjectProtocol?
     private var lastPopoverClosedAt: Date?
+    private var currentRawPopoverHeight: Double?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -102,16 +104,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let rootView = PopoverRootView(
             store: store,
             launchAtLogin: launchAtLogin,
+            onContentSizeChange: { [weak self] size, rawClampedHeight in
+                self?.applyPopoverContentSize(size, rawClampedHeight: rawClampedHeight)
+            },
             onQuit: { NSApp.terminate(nil) }
         )
         let hostingController = NSHostingController(rootView: rootView)
-        hostingController.sizingOptions = [.preferredContentSize]
+        hostingController.sizingOptions = []
 
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
         popover.contentViewController = hostingController
+        popover.contentSize = NSSize(width: store.isAPIProvidersEnabled ? 340 : 332, height: 340)
         self.popover = popover
 
         Publishers.CombineLatest3(store.$snapshots, store.$apiSnapshots, store.$apiConfigs)
@@ -181,6 +187,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 return
             }
             launchAtLogin?.refreshStatus()
+            if let store, let launchAtLogin {
+                let width = store.isAPIProvidersEnabled ? 340.0 : 332.0
+                let measurementController = NSHostingController(
+                    rootView: PopoverRootView(
+                        store: store,
+                        launchAtLogin: launchAtLogin,
+                        scrollable: false,
+                        onQuit: {}
+                    )
+                )
+                let fittingHeight = Double(
+                    measurementController.sizeThatFits(
+                        in: CGSize(width: width, height: 10_000)
+                    ).height
+                )
+                if let preShow = PopoverLayoutMetrics.preShowMetrics(
+                    fittingHeight: fittingHeight,
+                    currentRawHeight: currentRawPopoverHeight
+                ) {
+                    popover.contentSize = NSSize(width: width, height: preShow.popoverHeight)
+                    currentRawPopoverHeight = preShow.rawClampedHeight
+                }
+            }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)
             if let store {
@@ -188,6 +217,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     await store.refreshIfStale(thresholdSeconds: 30)
                 }
             }
+        }
+    }
+
+    private func applyPopoverContentSize(_ size: CGSize, rawClampedHeight: Double) {
+        guard let popover else { return }
+        guard PopoverLayoutMetrics.shouldApplyResize(
+            currentHeight: currentRawPopoverHeight,
+            targetHeight: rawClampedHeight
+        ) else {
+            return
+        }
+
+        let animate = PopoverLayoutMetrics.shouldAnimateResize(
+            currentHeight: currentRawPopoverHeight,
+            targetHeight: rawClampedHeight,
+            isPopoverShown: popover.isShown
+        )
+        currentRawPopoverHeight = rawClampedHeight
+
+        if animate {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.22
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                context.allowsImplicitAnimation = true
+                popover.contentSize = size
+            }
+        } else {
+            popover.contentSize = size
         }
     }
 

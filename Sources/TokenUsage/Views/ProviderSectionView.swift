@@ -1,7 +1,57 @@
 import SwiftUI
 import TokenUsageCore
 
+private struct DisclosureHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
+}
+
+private final class DisclosureHeightState: ObservableObject {
+    @Published var measuredHeight: CGFloat = 0
+}
+
+private struct CollapsibleDisclosure<Content: View>: View {
+    let isExpanded: Bool
+    let topSpacing: CGFloat
+    let animation: Animation
+    @ViewBuilder let content: () -> Content
+
+    @StateObject private var heightState = DisclosureHeightState()
+
+    var body: some View {
+        content()
+            .padding(.top, topSpacing)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(
+                GeometryReader { proxy in
+                    Color.clear
+                        .preference(key: DisclosureHeightKey.self, value: proxy.size.height)
+                }
+            )
+            .onPreferenceChange(DisclosureHeightKey.self) { newHeight in
+                if newHeight > 0 {
+                    heightState.measuredHeight = newHeight
+                }
+            }
+            .offset(y: isExpanded ? 0 : -4)
+            .frame(
+                height: isExpanded ? (heightState.measuredHeight > 0 ? heightState.measuredHeight : nil) : 0,
+                alignment: .top
+            )
+            .opacity(isExpanded ? 1 : 0)
+            .clipped()
+            .allowsHitTesting(isExpanded)
+            .accessibilityHidden(!isExpanded)
+            .animation(animation, value: isExpanded)
+    }
+}
+
 struct ProviderSectionView: View {
+    private static let disclosureAnimation = Animation.easeInOut(duration: 0.22)
+
     let providerID: ProviderID
     let snapshot: ProviderSnapshot?
     @ObservedObject var store: UsageStore
@@ -15,87 +65,97 @@ struct ProviderSectionView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.16)) {
-                    store.toggleExpanded(providerID)
-                }
-            } label: {
-                HStack(spacing: 7) {
-                    ProviderLogoView(
-                        providerID: providerID,
-                        size: 15
-                    )
-
-                    Text(titleText)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.primary)
-
-                    if let snapshot, snapshot.isStale {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.orange)
-                            .help(snapshot.errorMessage ?? "Data may be stale")
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 9) {
+                Button {
+                    withAnimation(Self.disclosureAnimation) {
+                        store.toggleExpanded(providerID)
                     }
-
-                    Spacer()
-
-                    if store.showCharts, let tokens = snapshot?.tokens {
-                        Text("Today \(UsageFormatters.formatTokenCount(tokens.todayTokens)) · 7d \(UsageFormatters.formatTokenCount(tokens.sevenDayTokens))")
-                            .font(.system(size: 10.5, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if let snapshot, !snapshot.windows.isEmpty {
-                VStack(spacing: 8) {
-                    ForEach(snapshot.windows) { window in
-                        QuotaRowView(
-                            window: window,
-                            providerAccent: providerID.accentColor,
-                            now: store.countdownNow
+                } label: {
+                    HStack(spacing: 7) {
+                        ProviderLogoView(
+                            providerID: providerID,
+                            size: 15
                         )
+
+                        Text(titleText)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.primary)
+
+                        if let snapshot, snapshot.isStale {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.orange)
+                                .help(snapshot.errorMessage ?? "Data may be stale")
+                        }
+
+                        Spacer()
+
+                        if store.showCharts, let tokens = snapshot?.tokens {
+                            Text("Today \(UsageFormatters.formatTokenCount(tokens.todayTokens)) · 7d \(UsageFormatters.formatTokenCount(tokens.sevenDayTokens))")
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                            .animation(Self.disclosureAnimation, value: isExpanded)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if let snapshot, !snapshot.windows.isEmpty {
+                    VStack(spacing: 8) {
+                        ForEach(snapshot.windows) { window in
+                            QuotaRowView(
+                                window: window,
+                                providerAccent: providerID.accentColor,
+                                now: store.countdownNow
+                            )
+                        }
+                    }
+                } else {
+                    HStack(spacing: 6) {
+                        Text(snapshot?.errorMessage ?? (store.isRefreshing ? "Loading quota…" : "Quota unavailable"))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                        Spacer()
                     }
                 }
-            } else {
-                HStack(spacing: 6) {
-                    Text(snapshot?.errorMessage ?? (store.isRefreshing ? "Loading quota…" : "Quota unavailable"))
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                    Spacer()
+
+                if !store.showCharts, let tokens = snapshot?.tokens {
+                    HStack {
+                        Text("Daily: \(UsageFormatters.formatTokenCount(tokens.todayTokens)) tok")
+                        Spacer()
+                        Text("Weekly: \(UsageFormatters.formatTokenCount(tokens.sevenDayTokens)) tok")
+                    }
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.primary.opacity(0.055))
+                    )
+                }
+
+                if store.showCharts, let series = snapshot?.tokens.dailySeries, !series.isEmpty {
+                    TokenSparklineView(points: series, accentColor: providerID.accentColor)
                 }
             }
 
-            if !store.showCharts, let tokens = snapshot?.tokens {
-                HStack {
-                    Text("Daily: \(UsageFormatters.formatTokenCount(tokens.todayTokens)) tok")
-                    Spacer()
-                    Text("Weekly: \(UsageFormatters.formatTokenCount(tokens.sevenDayTokens)) tok")
+            if let tokens = snapshot?.tokens {
+                CollapsibleDisclosure(
+                    isExpanded: isExpanded,
+                    topSpacing: 9,
+                    animation: Self.disclosureAnimation
+                ) {
+                    ExpandedBreakdownView(tokens: tokens)
                 }
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color.primary.opacity(0.055))
-                )
-            }
-
-            if store.showCharts, let series = snapshot?.tokens.dailySeries, !series.isEmpty {
-                TokenSparklineView(points: series, accentColor: providerID.accentColor)
-            }
-
-            if isExpanded, let tokens = snapshot?.tokens {
-                ExpandedBreakdownView(tokens: tokens)
             }
         }
     }
