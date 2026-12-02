@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import TokenUsageCore
 
@@ -211,14 +212,28 @@ struct APIProviderEditorView: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                SecureField(
-                    editor.hasExistingKey && !editor.clearSavedKey
-                        ? "Saved in Keychain (leave blank to keep)"
-                        : (editor.kind == .openRouter ? "OpenRouter API or Management Key" : "Bearer Token / API Key"),
-                    text: $editor.apiKeyInput
-                )
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 11.5))
+                HStack(spacing: 6) {
+                    SecureField(
+                        editor.hasExistingKey && !editor.clearSavedKey
+                            ? "Saved in Keychain (leave blank to keep)"
+                            : (editor.kind == .openRouter ? "OpenRouter API or Management Key" : "Bearer Token / API Key"),
+                        text: $editor.apiKeyInput
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 11.5))
+
+                    Button {
+                        if let pasted = NSPasteboard.general.string(forType: .string) {
+                            editor.apiKeyInput = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+                        }
+                    } label: {
+                        Image(systemName: "doc.on.clipboard")
+                            .font(.system(size: 11))
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(.bordered)
+                    .help("Paste from clipboard")
+                }
 
                 if editor.kind == .openRouter && !editor.hasExistingKey {
                     Text("Or set OPENROUTER_API_KEY in your environment.")
