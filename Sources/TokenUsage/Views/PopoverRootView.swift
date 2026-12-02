@@ -34,11 +34,45 @@ private struct HeaderIconChrome<Content: View>: View {
     }
 }
 
+private struct PopoverContentHeightKey: PreferenceKey {
+    static let defaultValue: Double = 0
+
+    static func reduce(value: inout Double, nextValue: () -> Double) {
+        value = max(value, nextValue())
+    }
+}
+
+private final class PopoverHeightState: ObservableObject {
+    @Published var measuredContentHeight: Double = 0
+}
+
 struct PopoverRootView: View {
     @ObservedObject var store: UsageStore
     @ObservedObject var launchAtLogin: LaunchAtLoginController
     @StateObject private var apiEditor = APIProviderEditorState()
+    @StateObject private var heightState = PopoverHeightState()
+    let onContentSizeChange: ((CGSize) -> Void)?
     let onQuit: () -> Void
+
+    init(
+        store: UsageStore,
+        launchAtLogin: LaunchAtLoginController,
+        onContentSizeChange: ((CGSize) -> Void)? = nil,
+        onQuit: @escaping () -> Void
+    ) {
+        self.store = store
+        self.launchAtLogin = launchAtLogin
+        self.onContentSizeChange = onContentSizeChange
+        self.onQuit = onQuit
+    }
+
+    private var popoverWidth: CGFloat {
+        store.isAPIProvidersEnabled ? 340 : 332
+    }
+
+    private var layoutMetrics: PopoverLayoutMetrics {
+        PopoverLayoutMetrics.resolve(measuredHeight: heightState.measuredContentHeight)
+    }
 
     private var subtitleText: String {
         if store.isRefreshing {
@@ -55,7 +89,9 @@ struct PopoverRootView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let metrics = layoutMetrics
+        ScrollView(.vertical, showsIndicators: metrics.needsScroll) {
+            VStack(alignment: .leading, spacing: 12) {
             // Header
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -232,9 +268,25 @@ struct PopoverRootView: View {
                 .foregroundStyle(.secondary)
                 .keyboardShortcut("q", modifiers: .command)
             }
+            }
+            .padding(14)
+            .frame(width: popoverWidth, alignment: .top)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(
+                GeometryReader { proxy in
+                    Color.clear
+                        .preference(key: PopoverContentHeightKey.self, value: Double(proxy.size.height))
+                }
+            )
         }
-        .padding(14)
-        .frame(width: store.isAPIProvidersEnabled ? 340 : 332)
-        .fixedSize(horizontal: false, vertical: true)
+        .scrollDisabled(!metrics.needsScroll)
+        .frame(width: popoverWidth)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .onPreferenceChange(PopoverContentHeightKey.self) { newHeight in
+            guard newHeight > 0 else { return }
+            heightState.measuredContentHeight = newHeight
+            let resolved = PopoverLayoutMetrics.resolve(measuredHeight: newHeight)
+            onContentSizeChange?(CGSize(width: popoverWidth, height: resolved.popoverHeight))
+        }
     }
 }

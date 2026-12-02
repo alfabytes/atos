@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import QuartzCore
 import ServiceManagement
 import SwiftUI
 import TokenUsageCore
@@ -46,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var cancellables: Set<AnyCancellable> = []
     private var wakeObserver: NSObjectProtocol?
     private var lastPopoverClosedAt: Date?
+    private var currentPopoverHeight: Double?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -102,16 +104,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let rootView = PopoverRootView(
             store: store,
             launchAtLogin: launchAtLogin,
+            onContentSizeChange: { [weak self] size in
+                self?.applyPopoverContentSize(size)
+            },
             onQuit: { NSApp.terminate(nil) }
         )
         let hostingController = NSHostingController(rootView: rootView)
-        hostingController.sizingOptions = [.preferredContentSize]
 
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
         popover.contentViewController = hostingController
+        popover.contentSize = NSSize(width: store.isAPIProvidersEnabled ? 340 : 332, height: 340)
         self.popover = popover
 
         Publishers.CombineLatest3(store.$snapshots, store.$apiSnapshots, store.$apiConfigs)
@@ -181,6 +186,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 return
             }
             launchAtLogin?.refreshStatus()
+            if currentPopoverHeight == nil, let contentView = popover.contentViewController?.view {
+                contentView.layoutSubtreeIfNeeded()
+                let fittingHeight = Double(contentView.fittingSize.height)
+                if fittingHeight >= PopoverLayoutMetrics.defaultMinHeight {
+                    let metrics = PopoverLayoutMetrics.resolve(measuredHeight: fittingHeight)
+                    let width = store?.isAPIProvidersEnabled == true ? 340.0 : 332.0
+                    let targetSize = NSSize(width: width, height: metrics.popoverHeight)
+                    popover.contentSize = targetSize
+                    currentPopoverHeight = metrics.popoverHeight
+                }
+            }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)
             if let store {
@@ -188,6 +204,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     await store.refreshIfStale(thresholdSeconds: 30)
                 }
             }
+        }
+    }
+
+    private func applyPopoverContentSize(_ size: CGSize) {
+        guard let popover else { return }
+        let targetHeight = Double(size.height)
+        guard PopoverLayoutMetrics.shouldApplyResize(
+            currentHeight: currentPopoverHeight,
+            targetHeight: targetHeight
+        ) else {
+            return
+        }
+
+        let animate = PopoverLayoutMetrics.shouldAnimateResize(
+            currentHeight: currentPopoverHeight,
+            targetHeight: targetHeight,
+            isPopoverShown: popover.isShown
+        )
+        currentPopoverHeight = targetHeight
+
+        if animate {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.22
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                context.allowsImplicitAnimation = true
+                popover.contentSize = size
+            }
+        } else {
+            popover.contentSize = size
         }
     }
 
