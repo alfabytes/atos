@@ -51,17 +51,20 @@ struct PopoverRootView: View {
     @ObservedObject var launchAtLogin: LaunchAtLoginController
     @StateObject private var apiEditor = APIProviderEditorState()
     @StateObject private var heightState = PopoverHeightState()
-    let onContentSizeChange: ((CGSize) -> Void)?
+    let scrollable: Bool
+    let onContentSizeChange: ((CGSize, Double) -> Void)?
     let onQuit: () -> Void
 
     init(
         store: UsageStore,
         launchAtLogin: LaunchAtLoginController,
-        onContentSizeChange: ((CGSize) -> Void)? = nil,
+        scrollable: Bool = true,
+        onContentSizeChange: ((CGSize, Double) -> Void)? = nil,
         onQuit: @escaping () -> Void
     ) {
         self.store = store
         self.launchAtLogin = launchAtLogin
+        self.scrollable = scrollable
         self.onContentSizeChange = onContentSizeChange
         self.onQuit = onQuit
     }
@@ -90,8 +93,7 @@ struct PopoverRootView: View {
 
     var body: some View {
         let metrics = layoutMetrics
-        ScrollView(.vertical, showsIndicators: metrics.needsScroll) {
-            VStack(alignment: .leading, spacing: 12) {
+        let content = VStack(alignment: .leading, spacing: 12) {
             // Header
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -268,25 +270,35 @@ struct PopoverRootView: View {
                 .foregroundStyle(.secondary)
                 .keyboardShortcut("q", modifiers: .command)
             }
-            }
-            .padding(14)
-            .frame(width: popoverWidth, alignment: .top)
-            .fixedSize(horizontal: false, vertical: true)
-            .background(
-                GeometryReader { proxy in
-                    Color.clear
-                        .preference(key: PopoverContentHeightKey.self, value: Double(proxy.size.height))
-                }
-            )
         }
-        .scrollDisabled(!metrics.needsScroll)
-        .frame(width: popoverWidth)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .onPreferenceChange(PopoverContentHeightKey.self) { newHeight in
-            guard newHeight > 0 else { return }
-            heightState.measuredContentHeight = newHeight
-            let resolved = PopoverLayoutMetrics.resolve(measuredHeight: newHeight)
-            onContentSizeChange?(CGSize(width: popoverWidth, height: resolved.popoverHeight))
+        .padding(14)
+        .frame(width: popoverWidth, alignment: .top)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(
+            GeometryReader { proxy in
+                Color.clear
+                    .preference(key: PopoverContentHeightKey.self, value: Double(proxy.size.height))
+            }
+        )
+
+        if scrollable {
+            ScrollView(.vertical, showsIndicators: metrics.needsScroll) {
+                content
+            }
+            .scrollDisabled(!metrics.needsScroll)
+            .frame(width: popoverWidth)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .onPreferenceChange(PopoverContentHeightKey.self) { newHeight in
+                guard newHeight > 0 else { return }
+                heightState.measuredContentHeight = newHeight
+                let resolved = PopoverLayoutMetrics.resolve(measuredHeight: newHeight)
+                onContentSizeChange?(
+                    CGSize(width: popoverWidth, height: resolved.popoverHeight),
+                    resolved.rawClampedHeight
+                )
+            }
+        } else {
+            content
         }
     }
 }

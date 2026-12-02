@@ -8,11 +8,18 @@ public struct PopoverLayoutMetrics: Sendable, Equatable {
 
     public let contentHeight: Double
     public let popoverHeight: Double
+    public let rawClampedHeight: Double
     public let needsScroll: Bool
 
-    public init(contentHeight: Double, popoverHeight: Double, needsScroll: Bool) {
+    public init(
+        contentHeight: Double,
+        popoverHeight: Double,
+        rawClampedHeight: Double? = nil,
+        needsScroll: Bool
+    ) {
         self.contentHeight = contentHeight
         self.popoverHeight = popoverHeight
+        self.rawClampedHeight = rawClampedHeight ?? popoverHeight
         self.needsScroll = needsScroll
     }
 
@@ -28,6 +35,7 @@ public struct PopoverLayoutMetrics: Sendable, Equatable {
             return PopoverLayoutMetrics(
                 contentHeight: upperBound,
                 popoverHeight: upperBound,
+                rawClampedHeight: upperBound,
                 needsScroll: true
             )
         }
@@ -36,6 +44,7 @@ public struct PopoverLayoutMetrics: Sendable, Equatable {
             return PopoverLayoutMetrics(
                 contentHeight: lowerBound,
                 popoverHeight: lowerBound,
+                rawClampedHeight: lowerBound,
                 needsScroll: false
             )
         }
@@ -43,9 +52,11 @@ public struct PopoverLayoutMetrics: Sendable, Equatable {
         let ceiled = ceil(measuredHeight)
         let contentHeight = max(lowerBound, ceiled)
         let popoverHeight = min(upperBound, contentHeight)
+        let rawClampedHeight = min(upperBound, max(lowerBound, measuredHeight))
         return PopoverLayoutMetrics(
             contentHeight: contentHeight,
             popoverHeight: popoverHeight,
+            rawClampedHeight: rawClampedHeight,
             needsScroll: contentHeight > upperBound
         )
     }
@@ -63,5 +74,29 @@ public struct PopoverLayoutMetrics: Sendable, Equatable {
     ) -> Bool {
         guard isPopoverShown, currentHeight != nil else { return false }
         return shouldApplyResize(currentHeight: currentHeight, targetHeight: targetHeight)
+    }
+
+    public static func preShowMetrics(
+        fittingHeight: Double,
+        currentRawHeight: Double?,
+        minHeight: Double = defaultMinHeight,
+        maxHeight: Double = defaultMaxHeight
+    ) -> PopoverLayoutMetrics? {
+        let lowerBound = max(0, minHeight)
+        guard fittingHeight.isFinite, fittingHeight >= lowerBound else {
+            return nil
+        }
+        let resolved = resolve(
+            measuredHeight: fittingHeight,
+            minHeight: minHeight,
+            maxHeight: maxHeight
+        )
+        guard shouldApplyResize(
+            currentHeight: currentRawHeight,
+            targetHeight: resolved.rawClampedHeight
+        ) else {
+            return nil
+        }
+        return resolved
     }
 }

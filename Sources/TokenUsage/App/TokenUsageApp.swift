@@ -47,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var cancellables: Set<AnyCancellable> = []
     private var wakeObserver: NSObjectProtocol?
     private var lastPopoverClosedAt: Date?
-    private var currentPopoverHeight: Double?
+    private var currentRawPopoverHeight: Double?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -104,12 +104,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let rootView = PopoverRootView(
             store: store,
             launchAtLogin: launchAtLogin,
-            onContentSizeChange: { [weak self] size in
-                self?.applyPopoverContentSize(size)
+            onContentSizeChange: { [weak self] size, rawClampedHeight in
+                self?.applyPopoverContentSize(size, rawClampedHeight: rawClampedHeight)
             },
             onQuit: { NSApp.terminate(nil) }
         )
         let hostingController = NSHostingController(rootView: rootView)
+        hostingController.sizingOptions = []
 
         let popover = NSPopover()
         popover.behavior = .transient
@@ -186,15 +187,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 return
             }
             launchAtLogin?.refreshStatus()
-            if currentPopoverHeight == nil, let contentView = popover.contentViewController?.view {
-                contentView.layoutSubtreeIfNeeded()
-                let fittingHeight = Double(contentView.fittingSize.height)
-                if fittingHeight >= PopoverLayoutMetrics.defaultMinHeight {
-                    let metrics = PopoverLayoutMetrics.resolve(measuredHeight: fittingHeight)
-                    let width = store?.isAPIProvidersEnabled == true ? 340.0 : 332.0
-                    let targetSize = NSSize(width: width, height: metrics.popoverHeight)
-                    popover.contentSize = targetSize
-                    currentPopoverHeight = metrics.popoverHeight
+            if let store, let launchAtLogin {
+                let width = store.isAPIProvidersEnabled ? 340.0 : 332.0
+                let measurementController = NSHostingController(
+                    rootView: PopoverRootView(
+                        store: store,
+                        launchAtLogin: launchAtLogin,
+                        scrollable: false,
+                        onQuit: {}
+                    )
+                )
+                let fittingHeight = Double(
+                    measurementController.sizeThatFits(
+                        in: CGSize(width: width, height: 10_000)
+                    ).height
+                )
+                if let preShow = PopoverLayoutMetrics.preShowMetrics(
+                    fittingHeight: fittingHeight,
+                    currentRawHeight: currentRawPopoverHeight
+                ) {
+                    popover.contentSize = NSSize(width: width, height: preShow.popoverHeight)
+                    currentRawPopoverHeight = preShow.rawClampedHeight
                 }
             }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -207,22 +220,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    private func applyPopoverContentSize(_ size: CGSize) {
+    private func applyPopoverContentSize(_ size: CGSize, rawClampedHeight: Double) {
         guard let popover else { return }
-        let targetHeight = Double(size.height)
         guard PopoverLayoutMetrics.shouldApplyResize(
-            currentHeight: currentPopoverHeight,
-            targetHeight: targetHeight
+            currentHeight: currentRawPopoverHeight,
+            targetHeight: rawClampedHeight
         ) else {
             return
         }
 
         let animate = PopoverLayoutMetrics.shouldAnimateResize(
-            currentHeight: currentPopoverHeight,
-            targetHeight: targetHeight,
+            currentHeight: currentRawPopoverHeight,
+            targetHeight: rawClampedHeight,
             isPopoverShown: popover.isShown
         )
-        currentPopoverHeight = targetHeight
+        currentRawPopoverHeight = rawClampedHeight
 
         if animate {
             NSAnimationContext.runAnimationGroup { context in

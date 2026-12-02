@@ -41,3 +41,29 @@ import Testing
     #expect(PopoverLayoutMetrics.shouldApplyResize(currentHeight: 340, targetHeight: 460) == true)
     #expect(PopoverLayoutMetrics.shouldAnimateResize(currentHeight: 340, targetHeight: 460, isPopoverShown: true) == true)
 }
+
+@Test func popoverLayoutMetricsSuppressesSubPixelJitterAcrossIntegerBoundary() {
+    let initial = PopoverLayoutMetrics.resolve(measuredHeight: 332.0)
+    let tinyJitter = PopoverLayoutMetrics.resolve(measuredHeight: 332.1)
+    let downwardJitter = PopoverLayoutMetrics.resolve(measuredHeight: 331.9)
+
+    // 332.0 -> 332.1 (0.1pt) and 332.1 -> 331.9 (0.2pt) cross integer boundaries
+    // but stay within heightChangeTolerance (0.5pt) and must NOT trigger a resize.
+    #expect(PopoverLayoutMetrics.shouldApplyResize(currentHeight: initial.rawClampedHeight, targetHeight: tinyJitter.rawClampedHeight) == false)
+    #expect(PopoverLayoutMetrics.shouldAnimateResize(currentHeight: initial.rawClampedHeight, targetHeight: tinyJitter.rawClampedHeight, isPopoverShown: true) == false)
+    #expect(PopoverLayoutMetrics.shouldApplyResize(currentHeight: tinyJitter.rawClampedHeight, targetHeight: downwardJitter.rawClampedHeight) == false)
+}
+
+@Test func popoverLayoutMetricsPreShowMetricsUpdatesAfterClosedRefreshAndSkipsInvalidOrUnchanged() {
+    // Unattached view reporting < minHeight should not override initial size
+    #expect(PopoverLayoutMetrics.preShowMetrics(fittingHeight: 0, currentRawHeight: nil) == nil)
+    #expect(PopoverLayoutMetrics.preShowMetrics(fittingHeight: 48, currentRawHeight: 332) == nil)
+
+    // Closed-state refresh changed height from 332 -> 380: must return updated metrics even when currentRawHeight != nil
+    let updated = PopoverLayoutMetrics.preShowMetrics(fittingHeight: 380.2, currentRawHeight: 332.0)
+    #expect(updated?.popoverHeight == 381)
+    #expect(updated?.rawClampedHeight == 380.2)
+
+    // Reopen with sub-pixel jitter only: skip pre-show resize
+    #expect(PopoverLayoutMetrics.preShowMetrics(fittingHeight: 380.4, currentRawHeight: 380.2) == nil)
+}
