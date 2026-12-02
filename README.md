@@ -10,6 +10,10 @@
 
 **ATOS** (*AI Token Usage*) is a lightweight, native macOS menu bar utility built with SwiftUI and AppKit that shows live subscription limits, reset countdowns, and daily/weekly token usage for **Gemini (Antigravity)** and **Codex** used through [T3 Code](https://t3.codes).
 
+<p align="center">
+  <img src="assets/screenshot.png" width="380" alt="ATOS menu bar and popover preview">
+</p>
+
 ---
 
 ## Features
@@ -116,7 +120,8 @@ defaults delete com.tokenusage.app codexBinaryPath
 │   ├── bundle.sh                 # Release build, Info.plist, AppIcon.icns, codesign
 │   └── dmg.sh                    # Packages TokenUsage.app into a compressed .dmg + .sha256
 ├── assets/
-│   └── icon.svg                  # Source vector icon
+│   ├── icon.svg                  # Source vector icon
+│   └── screenshot.png            # Menu bar & popover preview
 └── docs/                         # Architecture specs and implementation plans
 ```
 
