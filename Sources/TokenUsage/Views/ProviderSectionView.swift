@@ -24,8 +24,7 @@ struct ProviderSectionView: View {
                 HStack(spacing: 7) {
                     ProviderLogoView(
                         providerID: providerID,
-                        size: 14,
-                        color: providerID.accentColor
+                        size: 15
                     )
 
                     Text(titleText)

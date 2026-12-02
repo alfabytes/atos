@@ -86,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.action = #selector(togglePopover(_:))
             button.target = self
             button.sendAction(on: [.leftMouseDown, .rightMouseUp])
-            button.attributedTitle = makeMenuBarTitle(snapshots: store.snapshots)
+            updateStatusBarButton(button, snapshots: store.snapshots)
         }
         self.statusItem = statusItem
 
@@ -160,12 +160,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     private func updateStatusBarTitle(snapshots: [ProviderID: ProviderSnapshot]) {
-        statusItem?.button?.attributedTitle = makeMenuBarTitle(snapshots: snapshots)
+        guard let button = statusItem?.button else { return }
+        updateStatusBarButton(button, snapshots: snapshots)
+    }
+
+    private func updateStatusBarButton(_ button: NSStatusBarButton, snapshots: [ProviderID: ProviderSnapshot]) {
+        button.attributedTitle = makeMenuBarTitle(snapshots: snapshots)
+        button.setAccessibilityLabel(makeMenuBarAccessibilityLabel(snapshots: snapshots))
+    }
+
+    private func makeMenuBarAccessibilityLabel(snapshots: [ProviderID: ProviderSnapshot]) -> String {
+        ProviderID.allCases.map { providerID in
+            let seg = UsageFormatters.menuBarValueSegment(snapshot: snapshots[providerID])
+            let name = providerID == .gemini ? "Gemini" : "Codex"
+            let value = seg.health == .unavailable ? "unavailable" : seg.text
+            return "\(name) \(value)"
+        }
+        .joined(separator: ", ")
     }
 
     private func makeMenuBarTitle(snapshots: [ProviderID: ProviderSnapshot]) -> NSAttributedString {
         let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        let iconSize: CGFloat = 12
+        let iconSize: CGFloat = 13
         let iconYOffset = (font.capHeight - iconSize) / 2.0
         let result = NSMutableAttributedString()
         let providers = ProviderID.allCases
@@ -185,11 +201,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             let attachment = NSTextAttachment()
             attachment.image = ProviderLogoRenderer.menuBarImage(
                 for: providerID,
-                health: seg.health,
                 size: iconSize
             )
             attachment.bounds = CGRect(x: 0, y: iconYOffset, width: iconSize, height: iconSize)
-            result.append(NSAttributedString(attachment: attachment))
+            let attachmentRun = NSMutableAttributedString(attachment: attachment)
+            attachmentRun.addAttribute(
+                .foregroundColor,
+                value: NSColor.labelColor,
+                range: NSRange(location: 0, length: attachmentRun.length)
+            )
+            result.append(attachmentRun)
 
             result.append(NSAttributedString(
                 string: " \(seg.text)",

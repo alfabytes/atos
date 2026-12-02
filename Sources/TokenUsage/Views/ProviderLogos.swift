@@ -4,136 +4,146 @@ import SwiftUI
 import TokenUsageCore
 
 enum ProviderLogoRenderer {
+    static let geminiBaseBlue = (r: 49.0 / 255.0, g: 134.0 / 255.0, b: 255.0 / 255.0)
+    static let geminiGlowStops: [(center: CGPoint, rgb: (r: Double, g: Double, b: Double))] = [
+        (CGPoint(x: 0.5, y: 0.1), (252.0 / 255.0, 65.0 / 255.0, 61.0 / 255.0)),   // #FC413D top red
+        (CGPoint(x: 0.15, y: 0.5), (251.0 / 255.0, 188.0 / 255.0, 4.0 / 255.0)),  // #FBBC04 left yellow
+        (CGPoint(x: 0.5, y: 0.9), (0.0 / 255.0, 185.0 / 255.0, 92.0 / 255.0))     // #00B95C bottom green
+    ]
+
     static func geminiPath(in rect: CGRect) -> CGPath {
-        let path = CGMutablePath()
-        let scale = min(rect.width, rect.height) / 24.0
-        let ox = rect.midX - 12.0 * scale
-        let oy = rect.midY - 12.0 * scale
-
-        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: ox + x * scale, y: oy + y * scale)
-        }
-
-        let top = pt(12, 1.5)
-        let right = pt(22.5, 12)
-        let bottom = pt(12, 22.5)
-        let left = pt(1.5, 12)
-        let center = pt(12, 12)
-
-        path.move(to: top)
-        path.addQuadCurve(to: right, control: center)
-        path.addQuadCurve(to: bottom, control: center)
-        path.addQuadCurve(to: left, control: center)
-        path.addQuadCurve(to: top, control: center)
-        path.closeSubpath()
-        return path
+        SVGPathParser.parse(BrandLogoSVG.geminiPathData, viewBox: BrandLogoSVG.viewBoxSize, into: rect)
     }
 
-    static func codexPath(in rect: CGRect) -> CGPath {
-        let path = CGMutablePath()
-        let scale = min(rect.width, rect.height) / 24.0
-        let cx = rect.midX
-        let cy = rect.midY
-
-        let h: CGFloat = 2.2
-        let startX: CGFloat = -h / sqrt(3.0)
-        let tangentX: CGFloat = 1.6
-        let radius: CGFloat = 3.5
-        let lobeCenter = CGPoint(x: tangentX, y: h + radius)
-        let startAngle = -CGFloat.pi / 2.0
-        let endAngle = 162.0 * CGFloat.pi / 180.0
-
-        for k in 0..<6 {
-            let angle = CGFloat(k) * (CGFloat.pi / 3.0)
-            var transform = CGAffineTransform.identity
-            transform = transform.translatedBy(x: cx, y: cy)
-            transform = transform.rotated(by: angle)
-            transform = transform.scaledBy(x: scale, y: scale)
-
-            let petal = CGMutablePath()
-            petal.move(to: CGPoint(x: startX, y: h))
-            petal.addLine(to: CGPoint(x: tangentX, y: h))
-            petal.addArc(
-                center: lobeCenter,
-                radius: radius,
-                startAngle: startAngle,
-                endAngle: endAngle,
-                clockwise: false
-            )
-            path.addPath(petal, transform: transform)
-        }
-        return path
+    static func openAIPath(in rect: CGRect) -> CGPath {
+        SVGPathParser.parse(BrandLogoSVG.openAIPathData, viewBox: BrandLogoSVG.viewBoxSize, into: rect)
     }
 
     @MainActor
     static func menuBarImage(
         for providerID: ProviderID,
-        health: QuotaHealth,
-        size: CGFloat = 12
+        size: CGFloat = 13
     ) -> NSImage {
-        let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { bounds in
+        let image = NSImage(size: NSSize(width: size, height: size), flipped: true) { bounds in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
             ctx.setShouldAntialias(true)
             ctx.setAllowsAntialiasing(true)
 
-            let drawColor: NSColor = (health == .healthy) ? .black : health.statusBarNSColor
-            let cgColor = drawColor.cgColor
-
             switch providerID {
             case .gemini:
+                ctx.saveGState()
                 ctx.addPath(Self.geminiPath(in: bounds))
-                ctx.setFillColor(cgColor)
-                ctx.fillPath()
+                ctx.clip()
+
+                let colorSpace = CGColorSpaceCreateDeviceRGB()
+                let baseColor = CGColor(
+                    colorSpace: colorSpace,
+                    components: [geminiBaseBlue.r, geminiBaseBlue.g, geminiBaseBlue.b, 1.0]
+                )
+                if let baseColor {
+                    ctx.setFillColor(baseColor)
+                    ctx.fill(bounds)
+                }
+
+                let radius = max(bounds.width, bounds.height) * 0.62
+                for glow in geminiGlowStops {
+                    drawRadialGlow(
+                        in: ctx,
+                        bounds: bounds,
+                        unitCenter: glow.center,
+                        rgb: glow.rgb,
+                        radius: radius,
+                        colorSpace: colorSpace
+                    )
+                }
+                ctx.restoreGState()
+
             case .codex:
-                ctx.addPath(Self.codexPath(in: bounds))
-                ctx.setStrokeColor(cgColor)
-                ctx.setLineWidth(max(1.2, size * 0.115))
-                ctx.setLineCap(.round)
-                ctx.setLineJoin(.round)
-                ctx.strokePath()
+                ctx.addPath(Self.openAIPath(in: bounds))
+                ctx.setFillColor(NSColor.black.cgColor)
+                ctx.fillPath()
             }
             return true
         }
-        // Template mode lets macOS adapt healthy glyphs to light/dark menu bar automatically;
-        // colored states (amber/red/muted) keep explicit tinting.
-        image.isTemplate = (health == .healthy)
+        // Gemini stays full 4-color brand mark; OpenAI blossom uses template mode for crisp light/dark adaptation.
+        image.isTemplate = (providerID == .codex)
         return image
+    }
+
+    private static func drawRadialGlow(
+        in ctx: CGContext,
+        bounds: CGRect,
+        unitCenter: CGPoint,
+        rgb: (r: Double, g: Double, b: Double),
+        radius: CGFloat,
+        colorSpace: CGColorSpace
+    ) {
+        guard let opaque = CGColor(colorSpace: colorSpace, components: [rgb.r, rgb.g, rgb.b, 1.0]),
+              let transparent = CGColor(colorSpace: colorSpace, components: [rgb.r, rgb.g, rgb.b, 0.0]),
+              let gradient = CGGradient(
+                  colorsSpace: colorSpace,
+                  colors: [opaque, transparent] as CFArray,
+                  locations: [0.0, 1.0]
+              ) else {
+            return
+        }
+        let center = CGPoint(
+            x: bounds.minX + bounds.width * unitCenter.x,
+            y: bounds.minY + bounds.height * unitCenter.y
+        )
+        ctx.drawRadialGradient(
+            gradient,
+            startCenter: center,
+            startRadius: 0,
+            endCenter: center,
+            endRadius: radius,
+            options: [.drawsAfterEndLocation]
+        )
     }
 }
 
-struct GeminiSparkleShape: Shape {
+struct GeminiBrandShape: Shape {
     func path(in rect: CGRect) -> Path {
         Path(ProviderLogoRenderer.geminiPath(in: rect))
     }
 }
 
-struct CodexKnotShape: Shape {
+struct OpenAIBrandShape: Shape {
     func path(in rect: CGRect) -> Path {
-        Path(ProviderLogoRenderer.codexPath(in: rect))
+        Path(ProviderLogoRenderer.openAIPath(in: rect))
     }
 }
 
 struct ProviderLogoView: View {
     let providerID: ProviderID
     let size: CGFloat
-    let color: Color
 
     var body: some View {
         Group {
             switch providerID {
             case .gemini:
-                GeminiSparkleShape()
-                    .fill(color)
-            case .codex:
-                CodexKnotShape()
-                    .stroke(
-                        color,
-                        style: StrokeStyle(
-                            lineWidth: max(1.25, size * 0.11),
-                            lineCap: .round,
-                            lineJoin: .round
-                        )
+                ZStack {
+                    Color(
+                        red: ProviderLogoRenderer.geminiBaseBlue.r,
+                        green: ProviderLogoRenderer.geminiBaseBlue.g,
+                        blue: ProviderLogoRenderer.geminiBaseBlue.b
                     )
+                    ForEach(Array(ProviderLogoRenderer.geminiGlowStops.enumerated()), id: \.offset) { _, glow in
+                        RadialGradient(
+                            colors: [
+                                Color(red: glow.rgb.r, green: glow.rgb.g, blue: glow.rgb.b),
+                                Color(red: glow.rgb.r, green: glow.rgb.g, blue: glow.rgb.b, opacity: 0)
+                            ],
+                            center: UnitPoint(x: glow.center.x, y: glow.center.y),
+                            startRadius: 0,
+                            endRadius: size * 0.62
+                        )
+                    }
+                }
+                .clipShape(GeminiBrandShape())
+            case .codex:
+                OpenAIBrandShape()
+                    .fill(Color.primary)
             }
         }
         .frame(width: size, height: size)
