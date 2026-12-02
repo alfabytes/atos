@@ -37,7 +37,20 @@
 
 ---
 
-## Quick Start
+## Install
+
+Download the latest Universal macOS `.dmg` (`arm64` + `x86_64`) from [GitHub Releases](https://github.com/alfabytes/atos/releases/latest):
+
+1. Open **`ATOS-1.0.0-universal.dmg`** and drag **`TokenUsage.app`** into **Applications**.
+2. Because this release is ad-hoc signed (no Apple Developer ID notarization yet), clear the browser quarantine attribute before first launch if macOS Gatekeeper blocks it:
+   ```bash
+   xattr -cr /Applications/TokenUsage.app
+   ```
+3. Open **TokenUsage.app** from Applications (or Spotlight).
+
+---
+
+## Build from Source
 
 ### 1. Clone the repository
 
