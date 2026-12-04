@@ -122,7 +122,12 @@ public enum UsageFormatters {
     public static func menuBarDualSegment(
         snapshot: ProviderSnapshot?
     ) -> MenuBarDualSegment {
-        let windows = snapshot?.windows ?? []
+        menuBarDualSegment(windows: snapshot?.windows ?? [])
+    }
+
+    public static func menuBarDualSegment(
+        windows: [QuotaWindow]
+    ) -> MenuBarDualSegment {
         let fiveHourWindow = windows.first { $0.kind == .fiveHour }
         let weeklyWindow = windows.first { $0.kind == .weekly }
 
@@ -137,6 +142,21 @@ public enum UsageFormatters {
             weeklyText: weeklyText,
             weeklyHealth: weeklyHealth
         )
+    }
+
+    public static func menuBarDualSegments(
+        snapshot: ProviderSnapshot?
+    ) -> [MenuBarDualSegment] {
+        guard let snapshot else {
+            return [menuBarDualSegment(windows: [])]
+        }
+        if snapshot.accounts.count > 1 {
+            let working = snapshot.accounts.filter { !$0.windows.isEmpty }
+            if !working.isEmpty {
+                return working.map { menuBarDualSegment(windows: $0.windows) }
+            }
+        }
+        return [menuBarDualSegment(windows: snapshot.windows)]
     }
 
     public static func formatCurrency(
@@ -232,26 +252,48 @@ public enum UsageFormatters {
         snapshots: [ProviderID: ProviderSnapshot],
         pinnedAPISegments: [MenuBarAPISegment]
     ) -> String {
-        let base = ProviderID.allCases.map { providerID in
+        let base: [String] = ProviderID.allCases.flatMap { providerID -> [String] in
             let name = providerID.defaultDisplayName
-            let seg = menuBarDualSegment(snapshot: snapshots[providerID])
-            let hasFiveHour = seg.fiveHourHealth != .unavailable
-            let hasWeekly = seg.weeklyHealth != .unavailable
-
-            switch (hasFiveHour, hasWeekly) {
-            case (true, true):
-                return "\(name) 5 hour \(seg.fiveHourText), weekly \(seg.weeklyText)"
-            case (true, false):
-                return "\(name) 5 hour \(seg.fiveHourText)"
-            case (false, true):
-                return "\(name) weekly \(seg.weeklyText)"
-            case (false, false):
-                return "\(name) unavailable"
+            if let snapshot = snapshots[providerID], snapshot.accounts.count > 1 {
+                let working = snapshot.accounts.filter { !$0.windows.isEmpty }
+                if !working.isEmpty {
+                    return working.map { account in
+                        formatAccessibilitySegment(
+                            label: "\(name) (\(account.displayName))",
+                            segment: menuBarDualSegment(windows: account.windows)
+                        )
+                    }
+                }
             }
+            return [
+                formatAccessibilitySegment(
+                    label: name,
+                    segment: menuBarDualSegment(snapshot: snapshots[providerID])
+                )
+            ]
         }
         let api = pinnedAPISegments.map { seg in
             seg.health == .unavailable ? "\(seg.shortTag) unavailable" : "\(seg.shortTag) \(seg.valueText)"
         }
         return (base + api).joined(separator: "; ")
+    }
+
+    private static func formatAccessibilitySegment(
+        label: String,
+        segment: MenuBarDualSegment
+    ) -> String {
+        let hasFiveHour = segment.fiveHourHealth != .unavailable
+        let hasWeekly = segment.weeklyHealth != .unavailable
+
+        switch (hasFiveHour, hasWeekly) {
+        case (true, true):
+            return "\(label) 5 hour \(segment.fiveHourText), weekly \(segment.weeklyText)"
+        case (true, false):
+            return "\(label) 5 hour \(segment.fiveHourText)"
+        case (false, true):
+            return "\(label) weekly \(segment.weeklyText)"
+        case (false, false):
+            return "\(label) unavailable"
+        }
     }
 }

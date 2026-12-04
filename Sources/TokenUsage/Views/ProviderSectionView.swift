@@ -107,7 +107,17 @@ struct ProviderSectionView: View {
                 }
                 .buttonStyle(.plain)
 
-                if let snapshot, !snapshot.windows.isEmpty {
+                if let snapshot, snapshot.accounts.count > 1 {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(snapshot.accounts) { account in
+                            AccountQuotaCardView(
+                                account: account,
+                                providerAccent: providerID.accentColor,
+                                now: store.countdownNow
+                            )
+                        }
+                    }
+                } else if let snapshot, !snapshot.windows.isEmpty {
                     VStack(spacing: 8) {
                         ForEach(snapshot.windows) { window in
                             QuotaRowView(
@@ -158,6 +168,62 @@ struct ProviderSectionView: View {
                 }
             }
         }
+    }
+}
+
+private struct AccountQuotaCardView: View {
+    let account: AccountQuotaSnapshot
+    let providerAccent: Color
+    let now: Date
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(account.displayName)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                if account.errorMessage != nil {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.orange)
+                        .help(account.errorMessage ?? "Quota unavailable")
+                }
+
+                Spacer()
+
+                if account.tokens.sevenDayTokens > 0 || account.tokens.todayTokens > 0 {
+                    Text("\(UsageFormatters.formatTokenCount(account.tokens.todayTokens)) · 7d \(UsageFormatters.formatTokenCount(account.tokens.sevenDayTokens))")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if !account.windows.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(account.windows) { window in
+                        QuotaRowView(
+                            window: window,
+                            providerAccent: providerAccent,
+                            now: now
+                        )
+                    }
+                }
+            } else if let errorMessage = account.errorMessage {
+                Text(errorMessage)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+        )
     }
 }
 

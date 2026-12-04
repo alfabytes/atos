@@ -11,16 +11,30 @@ enum MenuBarStatusRenderer {
     private static let dividerGap: CGFloat = 6
     private static let dividerWidth: CGFloat = 1
     private static let dividerHeight: CGFloat = 13
+    private static let accountGap: CGFloat = 4
+    private static let accountDividerWidth: CGFloat = 0.75
+    private static let accountDividerHeight: CGFloat = 9
 
     private static let prefixFont = NSFont.monospacedSystemFont(ofSize: 8.5, weight: .medium)
     private static let fiveHourValueFont = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold)
     private static let weeklyValueFont = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .medium)
 
-    private struct ColumnSpec {
-        let providerID: ProviderID
+    private struct MeasuredDualSegment {
         let segment: MenuBarDualSegment
         let textWidth: CGFloat
         let lineHeight: CGFloat
+    }
+
+    @MainActor
+    private struct ColumnSpec {
+        let providerID: ProviderID
+        let segments: [MeasuredDualSegment]
+
+        var totalTextWidth: CGFloat {
+            let texts = segments.reduce(CGFloat(0)) { $0 + $1.textWidth }
+            let innerDividers = CGFloat(max(0, segments.count - 1)) * (accountGap * 2 + accountDividerWidth)
+            return texts + innerDividers
+        }
     }
 
     private struct APIColumnSpec {
@@ -40,15 +54,16 @@ enum MenuBarStatusRenderer {
         apiSegments: [MenuBarAPISegment] = []
     ) -> NSImage {
         let specs: [ColumnSpec] = ProviderID.allCases.map { providerID in
-            let seg = UsageFormatters.menuBarDualSegment(snapshot: snapshots[providerID])
-            let topMeasure = measureLine(prefix: "5h ", value: seg.fiveHourText, valueFont: fiveHourValueFont)
-            let bottomMeasure = measureLine(prefix: "7d ", value: seg.weeklyText, valueFont: weeklyValueFont)
-            return ColumnSpec(
-                providerID: providerID,
-                segment: seg,
-                textWidth: ceil(max(topMeasure.width, bottomMeasure.width)),
-                lineHeight: ceil(max(topMeasure.height, bottomMeasure.height))
-            )
+            let segments = UsageFormatters.menuBarDualSegments(snapshot: snapshots[providerID]).map { seg in
+                let topMeasure = measureLine(prefix: "5h ", value: seg.fiveHourText, valueFont: fiveHourValueFont)
+                let bottomMeasure = measureLine(prefix: "7d ", value: seg.weeklyText, valueFont: weeklyValueFont)
+                return MeasuredDualSegment(
+                    segment: seg,
+                    textWidth: ceil(max(topMeasure.width, bottomMeasure.width)),
+                    lineHeight: ceil(max(topMeasure.height, bottomMeasure.height))
+                )
+            }
+            return ColumnSpec(providerID: providerID, segments: segments)
         }
 
         let apiSpecs: [APIColumnSpec] = apiSegments.map { seg in
@@ -64,7 +79,7 @@ enum MenuBarStatusRenderer {
         }
 
         let providersWidth = specs.reduce(CGFloat(0)) { partial, spec in
-            partial + logoSize + logoTextGap + spec.textWidth
+            partial + logoSize + logoTextGap + spec.totalTextWidth
         }
         let apiWidth = apiSpecs.reduce(CGFloat(0)) { partial, spec in
             partial + logoSize + logoTextGap + spec.textWidth
@@ -82,6 +97,7 @@ enum MenuBarStatusRenderer {
             let prefixColor = resolvedLabel.withAlphaComponent(0.74)
             let unavailableColor = resolvedLabel.withAlphaComponent(0.62)
             let dividerColor = resolvedLabel.withAlphaComponent(0.34).cgColor
+            let innerDividerColor = resolvedLabel.withAlphaComponent(0.22).cgColor
 
             var cursorX = outerPadding
             let logoY = (bounds.height - logoSize) / 2.0
@@ -100,32 +116,44 @@ enum MenuBarStatusRenderer {
                 )
                 cursorX += logoSize + logoTextGap
 
-                let topLine = makeLine(
-                    prefix: "5h ",
-                    value: spec.segment.fiveHourText,
-                    health: spec.segment.fiveHourHealth,
-                    valueFont: fiveHourValueFont,
-                    prefixColor: prefixColor,
-                    unavailableColor: unavailableColor
-                )
-                let bottomLine = makeLine(
-                    prefix: "7d ",
-                    value: spec.segment.weeklyText,
-                    health: spec.segment.weeklyHealth,
-                    valueFont: weeklyValueFont,
-                    prefixColor: prefixColor,
-                    unavailableColor: unavailableColor
-                )
+                for (segIndex, measured) in spec.segments.enumerated() {
+                    if segIndex > 0 {
+                        cursorX += accountGap
+                        let innerY = (bounds.height - accountDividerHeight) / 2.0
+                        ctx.saveGState()
+                        ctx.setFillColor(innerDividerColor)
+                        ctx.fill(CGRect(x: cursorX, y: innerY, width: accountDividerWidth, height: accountDividerHeight))
+                        ctx.restoreGState()
+                        cursorX += accountDividerWidth + accountGap
+                    }
 
-                let lineStep: CGFloat = 9.5
-                let blockHeight = lineStep + spec.lineHeight
-                let topY = (bounds.height - blockHeight) / 2.0
-                let bottomY = topY + lineStep
+                    let topLine = makeLine(
+                        prefix: "5h ",
+                        value: measured.segment.fiveHourText,
+                        health: measured.segment.fiveHourHealth,
+                        valueFont: fiveHourValueFont,
+                        prefixColor: prefixColor,
+                        unavailableColor: unavailableColor
+                    )
+                    let bottomLine = makeLine(
+                        prefix: "7d ",
+                        value: measured.segment.weeklyText,
+                        health: measured.segment.weeklyHealth,
+                        valueFont: weeklyValueFont,
+                        prefixColor: prefixColor,
+                        unavailableColor: unavailableColor
+                    )
 
-                topLine.draw(at: NSPoint(x: cursorX, y: topY))
-                bottomLine.draw(at: NSPoint(x: cursorX, y: bottomY))
+                    let lineStep: CGFloat = 9.5
+                    let blockHeight = lineStep + measured.lineHeight
+                    let topY = (bounds.height - blockHeight) / 2.0
+                    let bottomY = topY + lineStep
 
-                cursorX += spec.textWidth
+                    topLine.draw(at: NSPoint(x: cursorX, y: topY))
+                    bottomLine.draw(at: NSPoint(x: cursorX, y: bottomY))
+
+                    cursorX += measured.textWidth
+                }
             }
 
             for apiSpec in apiSpecs {

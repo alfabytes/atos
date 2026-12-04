@@ -39,6 +39,34 @@ public protocol ProcessRunner: Sendable {
         timeoutSeconds: Double,
         stopAfterReadingLineMatching: (@Sendable (String) -> Bool)?
     ) async throws -> ProcessResult
+
+    func run(
+        executablePath: String,
+        arguments: [String],
+        environmentOverrides: [String: String?],
+        stdinData: Data?,
+        timeoutSeconds: Double,
+        stopAfterReadingLineMatching: (@Sendable (String) -> Bool)?
+    ) async throws -> ProcessResult
+}
+
+public extension ProcessRunner {
+    func run(
+        executablePath: String,
+        arguments: [String],
+        environmentOverrides: [String: String?],
+        stdinData: Data?,
+        timeoutSeconds: Double,
+        stopAfterReadingLineMatching: (@Sendable (String) -> Bool)?
+    ) async throws -> ProcessResult {
+        try await run(
+            executablePath: executablePath,
+            arguments: arguments,
+            stdinData: stdinData,
+            timeoutSeconds: timeoutSeconds,
+            stopAfterReadingLineMatching: stopAfterReadingLineMatching
+        )
+    }
 }
 
 public struct SubprocessRunner: ProcessRunner {
@@ -47,6 +75,24 @@ public struct SubprocessRunner: ProcessRunner {
     public func run(
         executablePath: String,
         arguments: [String],
+        stdinData: Data?,
+        timeoutSeconds: Double,
+        stopAfterReadingLineMatching: (@Sendable (String) -> Bool)?
+    ) async throws -> ProcessResult {
+        try await run(
+            executablePath: executablePath,
+            arguments: arguments,
+            environmentOverrides: [:],
+            stdinData: stdinData,
+            timeoutSeconds: timeoutSeconds,
+            stopAfterReadingLineMatching: stopAfterReadingLineMatching
+        )
+    }
+
+    public func run(
+        executablePath: String,
+        arguments: [String],
+        environmentOverrides: [String: String?],
         stdinData: Data?,
         timeoutSeconds: Double,
         stopAfterReadingLineMatching: (@Sendable (String) -> Bool)?
@@ -143,6 +189,13 @@ public struct SubprocessRunner: ProcessRunner {
                 let combined = (extraPaths + existingPath.split(separator: ":").map(String.init))
                 var seen = Set<String>()
                 env["PATH"] = combined.filter { !$0.isEmpty && seen.insert($0).inserted }.joined(separator: ":")
+                for (key, value) in environmentOverrides {
+                    if let value {
+                        env[key] = value
+                    } else {
+                        env.removeValue(forKey: key)
+                    }
+                }
                 process.environment = env
 
                 let stdoutPipe = Pipe()

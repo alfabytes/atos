@@ -65,7 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 )
             },
             runner: runner,
-            sqliteReader: T3SQLiteReader(databasePath: T3SQLiteReader.defaultPath)
+            sqliteReader: T3SQLiteReader(databasePath: T3SQLiteReader.defaultPath),
+            accountsProvider: {
+                T3AccountDiscovery.live.discoverAntigravityAccounts()
+            }
         )
 
         let codexProvider = CodexProvider(

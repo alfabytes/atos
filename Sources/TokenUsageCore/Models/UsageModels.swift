@@ -189,12 +189,43 @@ public struct TokenUsageSummary: Sendable, Equatable {
     }
 }
 
+public struct AccountQuotaSnapshot: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let displayName: String
+    public let windows: [QuotaWindow]
+    public let tokens: TokenUsageSummary
+    public let errorMessage: String?
+
+    public init(
+        id: String,
+        displayName: String,
+        windows: [QuotaWindow],
+        tokens: TokenUsageSummary,
+        errorMessage: String? = nil
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.windows = windows.sorted { $0.kind.sortOrder < $1.kind.sortOrder }
+        self.tokens = tokens
+        self.errorMessage = errorMessage
+    }
+
+    public var lowestRemainingPercent: Int? {
+        windows.map(\.remainingPercent).min()
+    }
+
+    public var health: QuotaHealth {
+        QuotaHealth.from(remainingPercent: lowestRemainingPercent)
+    }
+}
+
 public struct ProviderSnapshot: Sendable, Equatable, Identifiable {
     public let id: ProviderID
     public let displayName: String
     public let planLabel: String?
     public let windows: [QuotaWindow]
     public let tokens: TokenUsageSummary
+    public let accounts: [AccountQuotaSnapshot]
     public let fetchedAt: Date
     public let isStale: Bool
     public let errorMessage: String?
@@ -205,6 +236,7 @@ public struct ProviderSnapshot: Sendable, Equatable, Identifiable {
         planLabel: String?,
         windows: [QuotaWindow],
         tokens: TokenUsageSummary,
+        accounts: [AccountQuotaSnapshot] = [],
         fetchedAt: Date,
         isStale: Bool,
         errorMessage: String?
@@ -214,6 +246,7 @@ public struct ProviderSnapshot: Sendable, Equatable, Identifiable {
         self.planLabel = planLabel
         self.windows = windows.sorted { $0.kind.sortOrder < $1.kind.sortOrder }
         self.tokens = tokens
+        self.accounts = accounts
         self.fetchedAt = fetchedAt
         self.isStale = isStale
         self.errorMessage = errorMessage

@@ -369,6 +369,7 @@ public final class UsageStore: ObservableObject {
                     planLabel: prior.planLabel,
                     windows: prior.windows,
                     tokens: prior.tokens,
+                    accounts: prior.accounts,
                     fetchedAt: prior.fetchedAt,
                     isStale: true,
                     errorMessage: error.localizedDescription

@@ -15,6 +15,16 @@ public enum T3SQLiteReaderError: Error, Sendable, LocalizedError {
     }
 }
 
+public struct AntigravityUsageByAccount: Sendable, Equatable {
+    public let combined: TokenUsageSummary
+    public let byAccount: [String: TokenUsageSummary]
+
+    public init(combined: TokenUsageSummary, byAccount: [String: TokenUsageSummary]) {
+        self.combined = combined
+        self.byAccount = byAccount
+    }
+}
+
 public struct T3SQLiteReader: Sendable {
     public let databasePath: String
 
@@ -28,8 +38,18 @@ public struct T3SQLiteReader: Sendable {
     }
 
     public func readAntigravityUsage(now: Date, calendar: Calendar = .current) throws -> TokenUsageSummary {
+        try readAntigravityUsageByAccount(now: now, calendar: calendar).combined
+    }
+
+    public func readAntigravityUsageByAccount(
+        now: Date,
+        calendar: Calendar = .current
+    ) throws -> AntigravityUsageByAccount {
         guard FileManager.default.fileExists(atPath: databasePath) else {
-            return TokenUsageSummary.emptySeries(endingOn: now, calendar: calendar)
+            return AntigravityUsageByAccount(
+                combined: TokenUsageSummary.emptySeries(endingOn: now, calendar: calendar),
+                byAccount: [:]
+            )
         }
 
         var db: OpaquePointer?
@@ -46,7 +66,10 @@ public struct T3SQLiteReader: Sendable {
         let todayStart = calendar.startOfDay(for: now)
         guard let sevenDayStart = calendar.date(byAdding: .day, value: -6, to: todayStart),
               let queryCutoff = calendar.date(byAdding: .day, value: -8, to: todayStart) else {
-            return TokenUsageSummary.emptySeries(endingOn: now, calendar: calendar)
+            return AntigravityUsageByAccount(
+                combined: TokenUsageSummary.emptySeries(endingOn: now, calendar: calendar),
+                byAccount: [:]
+            )
         }
 
         let cutoffFormatter = ISO8601DateFormatter()
@@ -86,19 +109,92 @@ public struct T3SQLiteReader: Sendable {
         let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
         sqlite3_bind_text(stmt, 1, cutoffString, -1, SQLITE_TRANSIENT)
 
-        var dayBuckets: [Date: (input: Int64, cached: Int64, output: Int64, reasoning: Int64)] = [:]
+        struct BucketAccumulator {
+            var dayBuckets: [Date: (input: Int64, cached: Int64, output: Int64, reasoning: Int64)]
+            var modelBuckets: [String: (today: Int64, sevenDay: Int64, cached: Int64, reasoning: Int64)] = [:]
+            var todayTotal: Int64 = 0
+            var sevenDayTotal: Int64 = 0
+
+            init(orderedDays: [Date]) {
+                var days: [Date: (input: Int64, cached: Int64, output: Int64, reasoning: Int64)] = [:]
+                for day in orderedDays {
+                    days[day] = (0, 0, 0, 0)
+                }
+                self.dayBuckets = days
+            }
+
+            mutating func record(
+                dayStart: Date,
+                isToday: Bool,
+                modelName: String,
+                input: Int64,
+                cached: Int64,
+                output: Int64,
+                reasoning: Int64
+            ) {
+                let total = input + output
+                sevenDayTotal += total
+                if isToday {
+                    todayTotal += total
+                }
+                if var bucket = dayBuckets[dayStart] {
+                    bucket.input += input
+                    bucket.cached += cached
+                    bucket.output += output
+                    bucket.reasoning += reasoning
+                    dayBuckets[dayStart] = bucket
+                }
+                var modelEntry = modelBuckets[modelName] ?? (0, 0, 0, 0)
+                modelEntry.sevenDay += total
+                if isToday { modelEntry.today += total }
+                modelEntry.cached += cached
+                modelEntry.reasoning += reasoning
+                modelBuckets[modelName] = modelEntry
+            }
+
+            func buildSummary(orderedDays: [Date], byProfile: [ProfileTokenBreakdown]) -> TokenUsageSummary {
+                let dailySeries = orderedDays.map { day -> DailyTokenPoint in
+                    let b = dayBuckets[day] ?? (0, 0, 0, 0)
+                    return DailyTokenPoint(
+                        dayStart: day,
+                        totalTokens: b.input + b.output,
+                        inputTokens: b.input,
+                        cachedInputTokens: b.cached,
+                        outputTokens: b.output,
+                        reasoningTokens: b.reasoning
+                    )
+                }
+                let byModel = modelBuckets
+                    .map { name, stats in
+                        ModelTokenBreakdown(
+                            modelName: name,
+                            todayTokens: stats.today,
+                            sevenDayTokens: stats.sevenDay,
+                            cachedInputTokens: stats.cached,
+                            reasoningTokens: stats.reasoning
+                        )
+                    }
+                    .sorted { $0.sevenDayTokens > $1.sevenDayTokens }
+                return TokenUsageSummary(
+                    todayTokens: todayTotal,
+                    sevenDayTokens: sevenDayTotal,
+                    dailySeries: dailySeries,
+                    byModel: byModel,
+                    byProfile: byProfile
+                )
+            }
+        }
+
         var orderedDays: [Date] = []
         for offset in 0..<7 {
             if let day = calendar.date(byAdding: .day, value: -(6 - offset), to: todayStart) {
                 orderedDays.append(day)
-                dayBuckets[day] = (0, 0, 0, 0)
             }
         }
 
-        var modelBuckets: [String: (today: Int64, sevenDay: Int64, cached: Int64, reasoning: Int64)] = [:]
+        var combinedAcc = BucketAccumulator(orderedDays: orderedDays)
+        var perAccountAcc: [String: BucketAccumulator] = [:]
         var profileBuckets: [String: (today: Int64, sevenDay: Int64)] = [:]
-        var todayTotal: Int64 = 0
-        var sevenDayTotal: Int64 = 0
 
         let isoFrac = ISO8601DateFormatter()
         isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -137,55 +233,33 @@ public struct T3SQLiteReader: Sendable {
             }
 
             let isToday = (dayStart == todayStart)
-            sevenDayTotal += total
-            if isToday {
-                todayTotal += total
-            }
+            combinedAcc.record(
+                dayStart: dayStart,
+                isToday: isToday,
+                modelName: modelName,
+                input: input,
+                cached: cached,
+                output: output,
+                reasoning: reasoning
+            )
 
-            if var bucket = dayBuckets[dayStart] {
-                bucket.input += input
-                bucket.cached += cached
-                bucket.output += output
-                bucket.reasoning += reasoning
-                dayBuckets[dayStart] = bucket
-            }
-
-            var modelEntry = modelBuckets[modelName] ?? (0, 0, 0, 0)
-            modelEntry.sevenDay += total
-            if isToday { modelEntry.today += total }
-            modelEntry.cached += cached
-            modelEntry.reasoning += reasoning
-            modelBuckets[modelName] = modelEntry
+            var accountAcc = perAccountAcc[profile] ?? BucketAccumulator(orderedDays: orderedDays)
+            accountAcc.record(
+                dayStart: dayStart,
+                isToday: isToday,
+                modelName: modelName,
+                input: input,
+                cached: cached,
+                output: output,
+                reasoning: reasoning
+            )
+            perAccountAcc[profile] = accountAcc
 
             var profileEntry = profileBuckets[profile] ?? (0, 0)
             profileEntry.sevenDay += total
             if isToday { profileEntry.today += total }
             profileBuckets[profile] = profileEntry
         }
-
-        let dailySeries = orderedDays.map { day -> DailyTokenPoint in
-            let b = dayBuckets[day] ?? (0, 0, 0, 0)
-            return DailyTokenPoint(
-                dayStart: day,
-                totalTokens: b.input + b.output,
-                inputTokens: b.input,
-                cachedInputTokens: b.cached,
-                outputTokens: b.output,
-                reasoningTokens: b.reasoning
-            )
-        }
-
-        let byModel = modelBuckets
-            .map { name, stats in
-                ModelTokenBreakdown(
-                    modelName: name,
-                    todayTokens: stats.today,
-                    sevenDayTokens: stats.sevenDay,
-                    cachedInputTokens: stats.cached,
-                    reasoningTokens: stats.reasoning
-                )
-            }
-            .sorted { $0.sevenDayTokens > $1.sevenDayTokens }
 
         let byProfile = profileBuckets
             .map { name, stats in
@@ -197,12 +271,12 @@ public struct T3SQLiteReader: Sendable {
             }
             .sorted { $0.sevenDayTokens > $1.sevenDayTokens }
 
-        return TokenUsageSummary(
-            todayTokens: todayTotal,
-            sevenDayTokens: sevenDayTotal,
-            dailySeries: dailySeries,
-            byModel: byModel,
-            byProfile: byProfile
-        )
+        let combined = combinedAcc.buildSummary(orderedDays: orderedDays, byProfile: byProfile)
+        var byAccount: [String: TokenUsageSummary] = [:]
+        for (profile, acc) in perAccountAcc {
+            byAccount[profile] = acc.buildSummary(orderedDays: orderedDays, byProfile: [])
+        }
+
+        return AntigravityUsageByAccount(combined: combined, byAccount: byAccount)
     }
 }
