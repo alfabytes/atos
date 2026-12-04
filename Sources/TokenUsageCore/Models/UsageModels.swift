@@ -32,8 +32,8 @@ public enum QuotaWindowKind: String, Sendable, Hashable {
 
     public var sortOrder: Int {
         switch self {
-        case .weekly: return 0
-        case .fiveHour: return 1
+        case .fiveHour: return 0
+        case .weekly: return 1
         }
     }
 }

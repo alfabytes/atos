@@ -27,6 +27,20 @@ import Testing
     )
     #expect(snap.lowestRemainingPercent == 48)
     #expect(snap.health == .warning)
+    #expect(snap.windows.map(\.kind) == [.fiveHour, .weekly])
+}
+
+@Test func accountSnapshotSortsFiveHourAboveWeekly() {
+    let account = AccountQuotaSnapshot(
+        id: "acc-1",
+        displayName: "agy_ayb_pro",
+        windows: [
+            QuotaWindow(kind: .weekly, remainingPercent: 16, resetsAt: nil),
+            QuotaWindow(kind: .fiveHour, remainingPercent: 56, resetsAt: nil)
+        ],
+        tokens: .empty
+    )
+    #expect(account.windows.map(\.kind) == [.fiveHour, .weekly])
 }
 
 @Test func tokenCountFormattingCoversRanges() {
