@@ -67,3 +67,64 @@ import Testing
     // Reopen with sub-pixel jitter only: skip pre-show resize
     #expect(PopoverLayoutMetrics.preShowMetrics(fittingHeight: 380.4, currentRawHeight: 380.2) == nil)
 }
+
+@Test func popoverLayoutMetricsDefersOnlyWidthChangingStatusBarUpdatesWhileShown() {
+    // Closed popover never defers
+    #expect(
+        PopoverLayoutMetrics.shouldDeferStatusBarUpdate(
+            isPopoverShown: false,
+            currentImageWidth: 60,
+            nextImageWidth: 120
+        ) == false
+    )
+
+    // Initial nil image width never defers
+    #expect(
+        PopoverLayoutMetrics.shouldDeferStatusBarUpdate(
+            isPopoverShown: true,
+            currentImageWidth: nil,
+            nextImageWidth: 120
+        ) == false
+    )
+
+    // Same-width (or <= 0.5pt) update while shown applies live
+    #expect(
+        PopoverLayoutMetrics.shouldDeferStatusBarUpdate(
+            isPopoverShown: true,
+            currentImageWidth: 120,
+            nextImageWidth: 120.4
+        ) == false
+    )
+
+    // Real width change while shown defers until popover closes
+    #expect(
+        PopoverLayoutMetrics.shouldDeferStatusBarUpdate(
+            isPopoverShown: true,
+            currentImageWidth: 60,
+            nextImageWidth: 120
+        ) == true
+    )
+    #expect(
+        PopoverLayoutMetrics.shouldDeferStatusBarUpdate(
+            isPopoverShown: true,
+            currentImageWidth: 120,
+            nextImageWidth: 22
+        ) == true
+    )
+
+    // Non-finite widths never defer
+    #expect(
+        PopoverLayoutMetrics.shouldDeferStatusBarUpdate(
+            isPopoverShown: true,
+            currentImageWidth: .nan,
+            nextImageWidth: 120
+        ) == false
+    )
+    #expect(
+        PopoverLayoutMetrics.shouldDeferStatusBarUpdate(
+            isPopoverShown: true,
+            currentImageWidth: 60,
+            nextImageWidth: .infinity
+        ) == false
+    )
+}

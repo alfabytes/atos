@@ -99,4 +99,18 @@ public struct PopoverLayoutMetrics: Sendable, Equatable {
         }
         return resolved
     }
+
+    public static func shouldDeferStatusBarUpdate(
+        isPopoverShown: Bool,
+        currentImageWidth: Double?,
+        nextImageWidth: Double
+    ) -> Bool {
+        guard isPopoverShown,
+              let currentImageWidth,
+              currentImageWidth.isFinite,
+              nextImageWidth.isFinite else {
+            return false
+        }
+        return abs(nextImageWidth - currentImageWidth) > heightChangeTolerance
+    }
 }
