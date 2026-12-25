@@ -49,6 +49,58 @@ private struct CollapsibleDisclosure<Content: View>: View {
     }
 }
 
+private final class PinHoverState: ObservableObject {
+    @Published var isHovered = false
+}
+
+private struct MenuBarPinButton: View {
+    let isPinned: Bool
+    let itemName: String
+    let action: () -> Void
+
+    @StateObject private var hoverState = PinHoverState()
+
+    private var tooltipText: String {
+        isPinned
+            ? "Unpin \(itemName) from menu bar"
+            : "Pin \(itemName) to menu bar"
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: isPinned ? "pin.fill" : "pin")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(isPinned ? AnyShapeStyle(Color.green) : (hoverState.isHovered ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary)))
+                .frame(width: 20, height: 20)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(
+                            isPinned
+                                ? Color.green.opacity(hoverState.isHovered ? 0.22 : 0.14)
+                                : Color.primary.opacity(hoverState.isHovered ? 0.08 : 0.0)
+                        )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .stroke(
+                            isPinned
+                                ? Color.green.opacity(0.32)
+                                : Color.primary.opacity(hoverState.isHovered ? 0.14 : 0.0),
+                            lineWidth: 1
+                        )
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .onHover { hovering in
+            hoverState.isHovered = hovering
+        }
+        .help(tooltipText)
+        .accessibilityLabel(tooltipText)
+    }
+}
+
 struct ProviderSectionView: View {
     private static let disclosureAnimation = Animation.easeInOut(duration: 0.22)
 
@@ -60,60 +112,91 @@ struct ProviderSectionView: View {
         store.expandedProviders.contains(providerID)
     }
 
+    private var isMultiAccount: Bool {
+        (snapshot?.accounts.count ?? 0) > 1
+    }
+
     private var titleText: String {
         snapshot?.headerTitle ?? providerID.defaultDisplayName
+    }
+
+    private func toggleExpandedSection() {
+        withAnimation(Self.disclosureAnimation) {
+            store.toggleExpanded(providerID)
+        }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 9) {
-                Button {
-                    withAnimation(Self.disclosureAnimation) {
-                        store.toggleExpanded(providerID)
+                HStack(spacing: 6) {
+                    Button(action: toggleExpandedSection) {
+                        HStack(spacing: 7) {
+                            ProviderLogoView(
+                                providerID: providerID,
+                                size: 15
+                            )
+
+                            Text(titleText)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+
+                            if let snapshot, snapshot.isStale {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.orange)
+                                    .help(snapshot.errorMessage ?? "Data may be stale")
+                            }
+
+                            Spacer(minLength: 4)
+
+                            if store.showCharts, let tokens = snapshot?.tokens {
+                                Text("Today \(UsageFormatters.formatTokenCount(tokens.todayTokens)) · 7d \(UsageFormatters.formatTokenCount(tokens.sevenDayTokens))")
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .contentShape(Rectangle())
                     }
-                } label: {
-                    HStack(spacing: 7) {
-                        ProviderLogoView(
-                            providerID: providerID,
-                            size: 15
-                        )
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
 
-                        Text(titleText)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.primary)
-
-                        if let snapshot, snapshot.isStale {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.orange)
-                                .help(snapshot.errorMessage ?? "Data may be stale")
+                    if !isMultiAccount {
+                        MenuBarPinButton(
+                            isPinned: store.isPinnedToMenuBar(.provider(providerID)),
+                            itemName: titleText
+                        ) {
+                            store.toggleMenuBarPin(.provider(providerID))
                         }
+                    }
 
-                        Spacer()
-
-                        if store.showCharts, let tokens = snapshot?.tokens {
-                            Text("Today \(UsageFormatters.formatTokenCount(tokens.todayTokens)) · 7d \(UsageFormatters.formatTokenCount(tokens.sevenDayTokens))")
-                                .font(.system(size: 10.5, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                        }
-
+                    Button(action: toggleExpandedSection) {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.tertiary)
                             .rotationEffect(.degrees(isExpanded ? 180 : 0))
                             .animation(Self.disclosureAnimation, value: isExpanded)
+                            .frame(width: 16, height: 20)
+                            .contentShape(Rectangle())
                     }
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
+                    .focusEffectDisabled()
                 }
-                .buttonStyle(.plain)
 
                 if let snapshot, snapshot.accounts.count > 1 {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(snapshot.accounts) { account in
+                            let itemID = MenuBarItemID.account(provider: providerID, accountID: account.id)
                             AccountQuotaCardView(
                                 account: account,
                                 providerAccent: providerID.accentColor,
-                                now: store.countdownNow
+                                now: store.countdownNow,
+                                isPinned: store.isPinnedToMenuBar(itemID),
+                                onTogglePin: {
+                                    store.toggleMenuBarPin(itemID)
+                                }
                             )
                         }
                     }
@@ -175,6 +258,8 @@ private struct AccountQuotaCardView: View {
     let account: AccountQuotaSnapshot
     let providerAccent: Color
     let now: Date
+    let isPinned: Bool
+    let onTogglePin: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -192,13 +277,20 @@ private struct AccountQuotaCardView: View {
                         .help(account.errorMessage ?? "Quota unavailable")
                 }
 
-                Spacer()
+                Spacer(minLength: 4)
 
                 if account.tokens.sevenDayTokens > 0 || account.tokens.todayTokens > 0 {
                     Text("\(UsageFormatters.formatTokenCount(account.tokens.todayTokens)) · 7d \(UsageFormatters.formatTokenCount(account.tokens.sevenDayTokens))")
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
+
+                MenuBarPinButton(
+                    isPinned: isPinned,
+                    itemName: account.displayName,
+                    action: onTogglePin
+                )
             }
 
             if !account.windows.isEmpty {
