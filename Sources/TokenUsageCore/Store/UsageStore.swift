@@ -6,10 +6,12 @@ public final class UsageStore: ObservableObject {
     public static let showChartsKey = "showCharts"
     public static let refreshIntervalKey = "refreshIntervalSeconds"
     public static let apiConfigsKey = "apiProviderConfigs"
+    public static let menuBarSelectionKey = "menuBarPinSelection"
 
     @Published public private(set) var snapshots: [ProviderID: ProviderSnapshot] = [:]
     @Published public private(set) var apiConfigs: [APIProviderConfig] = []
     @Published public private(set) var apiSnapshots: [UUID: APIUsageSnapshot] = [:]
+    @Published public private(set) var menuBarSelection: MenuBarPinSelection = .defaultSelection
     @Published public private(set) var isRefreshing: Bool = false
     @Published public private(set) var lastUpdatedAt: Date?
     @Published public private(set) var countdownNow: Date
@@ -86,6 +88,13 @@ public final class UsageStore: ObservableObject {
            let decoded = try? JSONDecoder().decode([APIProviderConfig].self, from: data) {
             self.apiConfigs = decoded
         }
+
+        if let data = userDefaults.data(forKey: Self.menuBarSelectionKey),
+           let decoded = try? JSONDecoder().decode(MenuBarPinSelection.self, from: data) {
+            self.menuBarSelection = decoded
+        } else {
+            self.menuBarSelection = .defaultSelection
+        }
     }
 
     public func hasStoredAPIKey(for configID: UUID) -> Bool {
@@ -144,6 +153,17 @@ public final class UsageStore: ObservableObject {
     private func persistAPIConfigs() {
         if let encoded = try? JSONEncoder().encode(apiConfigs) {
             userDefaults.set(encoded, forKey: Self.apiConfigsKey)
+        }
+    }
+
+    public func isPinnedToMenuBar(_ item: MenuBarItemID) -> Bool {
+        menuBarSelection.isPinned(item, snapshots: snapshots)
+    }
+
+    public func toggleMenuBarPin(_ item: MenuBarItemID) {
+        menuBarSelection.toggle(item, snapshots: snapshots)
+        if let encoded = try? JSONEncoder().encode(menuBarSelection) {
+            userDefaults.set(encoded, forKey: Self.menuBarSelectionKey)
         }
     }
 

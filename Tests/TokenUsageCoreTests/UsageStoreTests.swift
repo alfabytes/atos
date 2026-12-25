@@ -207,3 +207,85 @@ private struct DelayedProvider: UsageProvider {
     await refreshTask.value
     #expect(store.snapshots[.gemini]?.lowestRemainingPercent == 48)
 }
+
+@MainActor
+@Test func storePersistsMenuBarPinSelectionAndTogglesCleanly() async {
+    let suite = "TokenUsageStorePinTest-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    let now = Date(timeIntervalSince1970: 1_796_144_800)
+    let geminiSnap = ProviderSnapshot(
+        id: .gemini,
+        displayName: "Gemini Models",
+        planLabel: nil,
+        windows: [QuotaWindow(kind: .fiveHour, remainingPercent: 98, resetsAt: nil)],
+        tokens: .empty,
+        accounts: [
+            AccountQuotaSnapshot(
+                id: "antigravity_alf",
+                displayName: "alf",
+                windows: [QuotaWindow(kind: .fiveHour, remainingPercent: 98, resetsAt: nil)],
+                tokens: .empty
+            ),
+            AccountQuotaSnapshot(
+                id: "antigravity_ayb",
+                displayName: "ayb",
+                windows: [QuotaWindow(kind: .fiveHour, remainingPercent: 100, resetsAt: nil)],
+                tokens: .empty
+            )
+        ],
+        fetchedAt: now,
+        isStale: false,
+        errorMessage: nil
+    )
+    let codexSnap = ProviderSnapshot(
+        id: .codex,
+        displayName: "Codex",
+        planLabel: "Plus",
+        windows: [QuotaWindow(kind: .weekly, remainingPercent: 26, resetsAt: nil)],
+        tokens: .empty,
+        fetchedAt: now,
+        isStale: false,
+        errorMessage: nil
+    )
+
+    let store = UsageStore(
+        providers: [
+            SequenceProvider(id: .gemini, responses: [.success(geminiSnap)]),
+            SequenceProvider(id: .codex, responses: [.success(codexSnap)])
+        ],
+        userDefaults: defaults
+    )
+    await store.refreshAll()
+
+    let alf = MenuBarItemID.account(provider: .gemini, accountID: "antigravity_alf")
+    let ayb = MenuBarItemID.account(provider: .gemini, accountID: "antigravity_ayb")
+    let codex = MenuBarItemID.provider(.codex)
+
+    #expect(store.menuBarSelection.isCustomized == false)
+    #expect(store.isPinnedToMenuBar(alf) == true)
+    #expect(store.isPinnedToMenuBar(ayb) == false)
+    #expect(store.isPinnedToMenuBar(codex) == true)
+
+    store.toggleMenuBarPin(ayb)
+    store.toggleMenuBarPin(codex)
+    #expect(store.menuBarSelection.isCustomized == true)
+    #expect(store.isPinnedToMenuBar(alf) == true)
+    #expect(store.isPinnedToMenuBar(ayb) == true)
+    #expect(store.isPinnedToMenuBar(codex) == false)
+
+    let reloaded = UsageStore(providers: [], userDefaults: defaults)
+    #expect(reloaded.menuBarSelection == store.menuBarSelection)
+}
+
+@MainActor
+@Test func storeFallsBackToDefaultMenuBarSelectionOnCorruptDefaultsData() {
+    let suite = "TokenUsageStoreCorruptPinTest-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+
+    defaults.set(Data("not-valid-json".utf8), forKey: UsageStore.menuBarSelectionKey)
+    let store = UsageStore(providers: [], userDefaults: defaults)
+    #expect(store.menuBarSelection == .defaultSelection)
+}
