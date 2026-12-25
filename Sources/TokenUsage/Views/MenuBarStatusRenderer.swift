@@ -14,9 +14,7 @@ enum MenuBarStatusRenderer {
     private static let accountGap: CGFloat = 4
     private static let accountDividerWidth: CGFloat = 0.75
     private static let accountDividerHeight: CGFloat = 9
-    private static let profileLabelGap: CGFloat = 4
 
-    private static let profileLabelFont = NSFont.systemFont(ofSize: 9.5, weight: .medium)
     private static let prefixFont = NSFont.monospacedSystemFont(ofSize: 8.5, weight: .medium)
     private static let fiveHourValueFont = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold)
     private static let weeklyValueFont = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .medium)
@@ -24,13 +22,11 @@ enum MenuBarStatusRenderer {
     @MainActor
     private struct MeasuredDualSegment {
         let segment: MenuBarDualSegment
-        let labelWidth: CGFloat
-        let labelHeight: CGFloat
         let valuesWidth: CGFloat
         let lineHeight: CGFloat
 
         var totalWidth: CGFloat {
-            (labelWidth > 0 ? labelWidth + profileLabelGap : 0) + valuesWidth
+            valuesWidth
         }
     }
 
@@ -74,18 +70,10 @@ enum MenuBarStatusRenderer {
 
         let specs: [ColumnSpec] = resolvedColumns.map { column in
             let segments = column.segments.map { seg in
-                let labelSize: NSSize
-                if let profileLabel = seg.profileLabel, !profileLabel.isEmpty {
-                    labelSize = (profileLabel as NSString).size(withAttributes: [.font: profileLabelFont])
-                } else {
-                    labelSize = .zero
-                }
                 let topMeasure = measureLine(prefix: "5h ", value: seg.fiveHourText, valueFont: fiveHourValueFont)
                 let bottomMeasure = measureLine(prefix: "7d ", value: seg.weeklyText, valueFont: weeklyValueFont)
                 return MeasuredDualSegment(
                     segment: seg,
-                    labelWidth: ceil(labelSize.width),
-                    labelHeight: ceil(labelSize.height),
                     valuesWidth: ceil(max(topMeasure.width, bottomMeasure.width)),
                     lineHeight: ceil(max(topMeasure.height, bottomMeasure.height))
                 )
@@ -121,7 +109,6 @@ enum MenuBarStatusRenderer {
             // Resolve labelColor inside the drawing handler so alpha-derived shades adapt
             // to both light and dark menu bar appearances without turning muddy gray in VibrantDark.
             let resolvedLabel = NSColor.labelColor
-            let profileLabelColor = resolvedLabel.withAlphaComponent(0.88)
             let prefixColor = resolvedLabel.withAlphaComponent(0.74)
             let unavailableColor = resolvedLabel.withAlphaComponent(0.62)
             let dividerColor = resolvedLabel.withAlphaComponent(0.34).cgColor
@@ -153,19 +140,6 @@ enum MenuBarStatusRenderer {
                         ctx.fill(CGRect(x: cursorX, y: innerY, width: accountDividerWidth, height: accountDividerHeight))
                         ctx.restoreGState()
                         cursorX += accountDividerWidth + accountGap
-                    }
-
-                    if let profileLabel = measured.segment.profileLabel, measured.labelWidth > 0 {
-                        let labelAttr = NSAttributedString(
-                            string: profileLabel,
-                            attributes: [
-                                .font: profileLabelFont,
-                                .foregroundColor: profileLabelColor
-                            ]
-                        )
-                        let labelY = (bounds.height - measured.labelHeight) / 2.0
-                        labelAttr.draw(at: NSPoint(x: cursorX, y: labelY))
-                        cursorX += measured.labelWidth + profileLabelGap
                     }
 
                     let topLine = makeLine(

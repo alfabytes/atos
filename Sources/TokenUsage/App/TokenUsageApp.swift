@@ -48,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var wakeObserver: NSObjectProtocol?
     private var lastPopoverClosedAt: Date?
     private var currentRawPopoverHeight: Double?
+    private var hasPendingStatusBarUpdate = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -186,6 +187,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func popoverDidClose(_ notification: Notification) {
         lastPopoverClosedAt = Date()
+        if hasPendingStatusBarUpdate, let store {
+            hasPendingStatusBarUpdate = false
+            updateStatusBarTitle(
+                snapshots: store.snapshots,
+                selection: store.menuBarSelection,
+                apiSegments: store.pinnedAPISegments,
+                allowDefer: false
+            )
+        }
     }
 
     @objc private func togglePopover(_ sender: AnyObject?) {
@@ -261,14 +271,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private func updateStatusBarTitle(
         snapshots: [ProviderID: ProviderSnapshot],
         selection: MenuBarPinSelection,
-        apiSegments: [MenuBarAPISegment]
+        apiSegments: [MenuBarAPISegment],
+        allowDefer: Bool = true
     ) {
         guard let button = statusItem?.button else { return }
         updateStatusBarButton(
             button,
             snapshots: snapshots,
             selection: selection,
-            apiSegments: apiSegments
+            apiSegments: apiSegments,
+            allowDefer: allowDefer
         )
     }
 
@@ -276,14 +288,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         _ button: NSStatusBarButton,
         snapshots: [ProviderID: ProviderSnapshot],
         selection: MenuBarPinSelection,
-        apiSegments: [MenuBarAPISegment]
+        apiSegments: [MenuBarAPISegment],
+        allowDefer: Bool = true
     ) {
-        button.attributedTitle = NSAttributedString()
-        button.image = MenuBarStatusRenderer.renderImage(
+        let nextImage = MenuBarStatusRenderer.renderImage(
             snapshots: snapshots,
             selection: selection,
             apiSegments: apiSegments
         )
+
+        if allowDefer,
+           PopoverLayoutMetrics.shouldDeferStatusBarUpdate(
+               isPopoverShown: popover?.isShown ?? false,
+               currentImageWidth: button.image.map { Double($0.size.width) },
+               nextImageWidth: Double(nextImage.size.width)
+           ) {
+            hasPendingStatusBarUpdate = true
+            return
+        }
+
+        hasPendingStatusBarUpdate = false
+        button.attributedTitle = NSAttributedString()
+        button.image = nextImage
         button.imagePosition = .imageOnly
         button.setAccessibilityLabel(
             UsageFormatters.menuBarAccessibilityLabel(
