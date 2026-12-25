@@ -1,17 +1,20 @@
 import Foundation
 
 public struct MenuBarDualSegment: Sendable, Equatable {
+    public let profileLabel: String?
     public let fiveHourText: String
     public let fiveHourHealth: QuotaHealth
     public let weeklyText: String
     public let weeklyHealth: QuotaHealth
 
     public init(
+        profileLabel: String? = nil,
         fiveHourText: String,
         fiveHourHealth: QuotaHealth,
         weeklyText: String,
         weeklyHealth: QuotaHealth
     ) {
+        self.profileLabel = profileLabel
         self.fiveHourText = fiveHourText
         self.fiveHourHealth = fiveHourHealth
         self.weeklyText = weeklyText
@@ -125,8 +128,21 @@ public enum UsageFormatters {
         menuBarDualSegment(windows: snapshot?.windows ?? [])
     }
 
+    public static func formatProfileLabel(_ rawName: String, maxLength: Int = 10) -> String? {
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, maxLength > 0 else { return nil }
+        if trimmed.count <= maxLength {
+            return trimmed
+        }
+        if maxLength == 1 {
+            return String(trimmed.prefix(1))
+        }
+        return String(trimmed.prefix(maxLength - 1)) + "…"
+    }
+
     public static func menuBarDualSegment(
-        windows: [QuotaWindow]
+        windows: [QuotaWindow],
+        profileLabel: String? = nil
     ) -> MenuBarDualSegment {
         let fiveHourWindow = windows.first { $0.kind == .fiveHour }
         let weeklyWindow = windows.first { $0.kind == .weekly }
@@ -137,11 +153,72 @@ public enum UsageFormatters {
         let weeklyHealth = weeklyWindow?.health ?? .unavailable
 
         return MenuBarDualSegment(
+            profileLabel: profileLabel,
             fiveHourText: fiveHourText,
             fiveHourHealth: fiveHourHealth,
             weeklyText: weeklyText,
             weeklyHealth: weeklyHealth
         )
+    }
+
+    public static func menuBarColumns(
+        snapshots: [ProviderID: ProviderSnapshot],
+        selection: MenuBarPinSelection
+    ) -> [MenuBarColumn] {
+        let effectiveKeys = selection.effectivePinnedKeys(for: snapshots)
+        var columns: [MenuBarColumn] = []
+
+        for providerID in ProviderID.allCases {
+            if let snapshot = snapshots[providerID] {
+                if snapshot.accounts.count > 1 {
+                    let pinnedSegments: [MenuBarDualSegment] = snapshot.accounts.compactMap { account in
+                        let key = MenuBarItemID.account(provider: providerID, accountID: account.id).storageKey
+                        guard effectiveKeys.contains(key) else { return nil }
+                        return menuBarDualSegment(
+                            windows: account.windows,
+                            profileLabel: formatProfileLabel(account.displayName)
+                        )
+                    }
+                    if !pinnedSegments.isEmpty {
+                        columns.append(MenuBarColumn(providerID: providerID, segments: pinnedSegments))
+                    }
+                } else if snapshot.accounts.count == 1 {
+                    let only = snapshot.accounts[0]
+                    let providerKey = MenuBarItemID.provider(providerID).storageKey
+                    let accountKey = MenuBarItemID.account(provider: providerID, accountID: only.id).storageKey
+                    if effectiveKeys.contains(providerKey) || effectiveKeys.contains(accountKey) {
+                        let segment = menuBarDualSegment(
+                            windows: only.windows.isEmpty ? snapshot.windows : only.windows,
+                            profileLabel: formatProfileLabel(only.displayName)
+                        )
+                        columns.append(MenuBarColumn(providerID: providerID, segments: [segment]))
+                    }
+                } else {
+                    let providerKey = MenuBarItemID.provider(providerID).storageKey
+                    if effectiveKeys.contains(providerKey) {
+                        columns.append(
+                            MenuBarColumn(
+                                providerID: providerID,
+                                segments: [menuBarDualSegment(windows: snapshot.windows)]
+                            )
+                        )
+                    }
+                }
+            } else {
+                let providerKey = MenuBarItemID.provider(providerID).storageKey
+                let accountPrefix = "\(providerID.rawValue):"
+                if effectiveKeys.contains(providerKey) || effectiveKeys.contains(where: { $0.hasPrefix(accountPrefix) }) {
+                    columns.append(
+                        MenuBarColumn(
+                            providerID: providerID,
+                            segments: [menuBarDualSegment(windows: [])]
+                        )
+                    )
+                }
+            }
+        }
+
+        return columns
     }
 
     public static func menuBarDualSegments(
@@ -246,6 +323,34 @@ public enum UsageFormatters {
         snapshots: [ProviderID: ProviderSnapshot]
     ) -> String {
         menuBarAccessibilityLabel(snapshots: snapshots, pinnedAPISegments: [])
+    }
+
+    public static func menuBarAccessibilityLabel(
+        snapshots: [ProviderID: ProviderSnapshot],
+        selection: MenuBarPinSelection,
+        pinnedAPISegments: [MenuBarAPISegment] = []
+    ) -> String {
+        let columns = menuBarColumns(snapshots: snapshots, selection: selection)
+        let base: [String] = columns.flatMap { column -> [String] in
+            let name = column.providerID.defaultDisplayName
+            return column.segments.map { segment in
+                let label: String
+                if let profileLabel = segment.profileLabel, !profileLabel.isEmpty {
+                    label = "\(name) (\(profileLabel))"
+                } else {
+                    label = name
+                }
+                return formatAccessibilitySegment(label: label, segment: segment)
+            }
+        }
+        let api = pinnedAPISegments.map { seg in
+            seg.health == .unavailable ? "\(seg.shortTag) unavailable" : "\(seg.shortTag) \(seg.valueText)"
+        }
+        let parts = base + api
+        if parts.isEmpty {
+            return "ATOS — no providers pinned"
+        }
+        return parts.joined(separator: "; ")
     }
 
     public static func menuBarAccessibilityLabel(
