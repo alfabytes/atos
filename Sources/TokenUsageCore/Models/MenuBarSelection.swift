@@ -61,6 +61,15 @@ public struct MenuBarPinSelection: Sendable, Equatable, Codable {
         self.pinnedItemKeys = pinnedItemKeys
     }
 
+    internal static func defaultAccount(for snapshot: ProviderSnapshot) -> AccountQuotaSnapshot? {
+        snapshot.accounts.first(where: { !$0.windows.isEmpty }) ?? snapshot.accounts.first
+    }
+
+    internal static func isUnloadedOrFailedWithoutAccounts(_ snapshot: ProviderSnapshot?) -> Bool {
+        guard let snapshot else { return true }
+        return snapshot.accounts.isEmpty && snapshot.windows.isEmpty && snapshot.isStale
+    }
+
     public func effectivePinnedKeys(for snapshots: [ProviderID: ProviderSnapshot]) -> Set<String> {
         if isCustomized {
             return pinnedItemKeys
@@ -68,8 +77,7 @@ public struct MenuBarPinSelection: Sendable, Equatable, Codable {
 
         var keys: Set<String> = []
         for providerID in ProviderID.allCases {
-            if let snapshot = snapshots[providerID], snapshot.accounts.count > 1 {
-                let picked = snapshot.accounts.first(where: { !$0.windows.isEmpty }) ?? snapshot.accounts[0]
+            if let snapshot = snapshots[providerID], let picked = Self.defaultAccount(for: snapshot) {
                 keys.insert(MenuBarItemID.account(provider: providerID, accountID: picked.id).storageKey)
             } else {
                 keys.insert(MenuBarItemID.provider(providerID).storageKey)
@@ -78,27 +86,53 @@ public struct MenuBarPinSelection: Sendable, Equatable, Codable {
         return keys
     }
 
+    internal func resolvedAccountKeys(
+        for providerID: ProviderID,
+        snapshot: ProviderSnapshot,
+        effectiveKeys: Set<String>
+    ) -> Set<String> {
+        let prefix = "\(providerID.rawValue):"
+        let explicitForProvider = effectiveKeys.filter { $0.hasPrefix(prefix) }
+        if !explicitForProvider.isEmpty {
+            return explicitForProvider
+        }
+        if effectiveKeys.contains(MenuBarItemID.provider(providerID).storageKey),
+           let picked = Self.defaultAccount(for: snapshot) {
+            return [MenuBarItemID.account(provider: providerID, accountID: picked.id).storageKey]
+        }
+        return []
+    }
+
     public func isPinned(_ item: MenuBarItemID, snapshots: [ProviderID: ProviderSnapshot]) -> Bool {
         let effective = effectivePinnedKeys(for: snapshots)
         switch item {
         case .provider(let providerID):
+            let snapshot = snapshots[providerID]
+            if Self.isUnloadedOrFailedWithoutAccounts(snapshot) {
+                let prefix = "\(providerID.rawValue):"
+                return effective.contains(item.storageKey)
+                    || effective.contains(where: { $0.hasPrefix(prefix) })
+            }
             if effective.contains(item.storageKey) {
                 return true
             }
-            if let snapshot = snapshots[providerID] {
-                if snapshot.accounts.count == 1 {
-                    let singleKey = MenuBarItemID.account(
-                        provider: providerID,
-                        accountID: snapshot.accounts[0].id
-                    ).storageKey
-                    return effective.contains(singleKey)
-                }
-                return false
+            if let snapshot, snapshot.accounts.count == 1 {
+                let singleKey = MenuBarItemID.account(
+                    provider: providerID,
+                    accountID: snapshot.accounts[0].id
+                ).storageKey
+                return effective.contains(singleKey)
             }
-            let prefix = "\(providerID.rawValue):"
-            return effective.contains(where: { $0.hasPrefix(prefix) })
+            return false
 
-        case .account:
+        case .account(let providerID, _):
+            if let snapshot = snapshots[providerID], snapshot.accounts.count > 1 {
+                return resolvedAccountKeys(
+                    for: providerID,
+                    snapshot: snapshot,
+                    effectiveKeys: effective
+                ).contains(item.storageKey)
+            }
             return effective.contains(item.storageKey)
         }
     }
@@ -109,22 +143,49 @@ public struct MenuBarPinSelection: Sendable, Equatable, Codable {
             isCustomized = true
         }
 
+        if case .account(let providerID, _) = item,
+           let snapshot = snapshots[providerID],
+           snapshot.accounts.count > 1 {
+            let providerKey = MenuBarItemID.provider(providerID).storageKey
+            if pinnedItemKeys.contains(providerKey) {
+                let prefix = "\(providerID.rawValue):"
+                pinnedItemKeys.remove(providerKey)
+                if !pinnedItemKeys.contains(where: { $0.hasPrefix(prefix) }),
+                   let picked = Self.defaultAccount(for: snapshot) {
+                    pinnedItemKeys.insert(
+                        MenuBarItemID.account(provider: providerID, accountID: picked.id).storageKey
+                    )
+                }
+            }
+        }
+
         if isPinned(item, snapshots: snapshots) {
             pinnedItemKeys.remove(item.storageKey)
             if case .provider(let providerID) = item {
-                if let snapshot = snapshots[providerID], snapshot.accounts.count == 1 {
+                let snapshot = snapshots[providerID]
+                if Self.isUnloadedOrFailedWithoutAccounts(snapshot) {
+                    let prefix = "\(providerID.rawValue):"
+                    pinnedItemKeys = pinnedItemKeys.filter { !$0.hasPrefix(prefix) }
+                } else if let snapshot, snapshot.accounts.count == 1 {
                     let singleKey = MenuBarItemID.account(
                         provider: providerID,
                         accountID: snapshot.accounts[0].id
                     ).storageKey
                     pinnedItemKeys.remove(singleKey)
-                } else if snapshots[providerID] == nil {
-                    let prefix = "\(providerID.rawValue):"
-                    pinnedItemKeys = pinnedItemKeys.filter { !$0.hasPrefix(prefix) }
                 }
             }
         } else {
-            pinnedItemKeys.insert(item.storageKey)
+            if case .provider(let providerID) = item,
+               let snapshot = snapshots[providerID],
+               snapshot.accounts.count == 1 {
+                let singleKey = MenuBarItemID.account(
+                    provider: providerID,
+                    accountID: snapshot.accounts[0].id
+                ).storageKey
+                pinnedItemKeys.insert(singleKey)
+            } else {
+                pinnedItemKeys.insert(item.storageKey)
+            }
         }
     }
 }

@@ -195,3 +195,95 @@ private func makeAccount(
     let label = UsageFormatters.menuBarAccessibilityLabel(snapshots: [.gemini: gemini], selection: selection)
     #expect(label == "Gemini Models (alf) 5 hour 98%, weekly 99%")
 }
+
+@Test func providerPinTransitionsCleanlyFromNilAndSingleToMultiAccount() {
+    let now = Date(timeIntervalSince1970: 1_796_144_800)
+    let codex = ProviderSnapshot(
+        id: .codex,
+        displayName: "Codex",
+        planLabel: nil,
+        windows: [QuotaWindow(kind: .weekly, remainingPercent: 26, resetsAt: nil)],
+        tokens: .empty,
+        fetchedAt: now,
+        isStale: false,
+        errorMessage: nil
+    )
+    let multiGemini = ProviderSnapshot(
+        id: .gemini,
+        displayName: "Gemini Models",
+        planLabel: nil,
+        windows: [QuotaWindow(kind: .fiveHour, remainingPercent: 90, resetsAt: nil)],
+        tokens: .empty,
+        accounts: [
+            makeAccount(id: "antigravity_alf", name: "alf", fiveHour: 90, weekly: 95),
+            makeAccount(id: "antigravity_ayb", name: "ayb", fiveHour: 100, weekly: 100)
+        ],
+        fetchedAt: now,
+        isStale: false,
+        errorMessage: nil
+    )
+
+    // Startup race: user unpins Codex before Gemini finishes loading
+    var startupSelection = MenuBarPinSelection.defaultSelection
+    startupSelection.toggle(.provider(.codex), snapshots: [.codex: codex])
+
+    let afterLoadSnapshots: [ProviderID: ProviderSnapshot] = [.gemini: multiGemini, .codex: codex]
+    let afterLoadColumns = UsageFormatters.menuBarColumns(snapshots: afterLoadSnapshots, selection: startupSelection)
+    #expect(afterLoadColumns.count == 1)
+    #expect(afterLoadColumns[0].providerID == .gemini)
+    #expect(afterLoadColumns[0].segments.map(\.profileLabel) == ["alf"])
+    #expect(startupSelection.isPinned(.account(provider: .gemini, accountID: "antigravity_alf"), snapshots: afterLoadSnapshots) == true)
+
+    // Unpinning alf clears the inherited "gemini" key with no orphan left behind
+    startupSelection.toggle(.account(provider: .gemini, accountID: "antigravity_alf"), snapshots: afterLoadSnapshots)
+    #expect(UsageFormatters.menuBarColumns(snapshots: afterLoadSnapshots, selection: startupSelection).isEmpty)
+    #expect(!startupSelection.pinnedItemKeys.contains("gemini"))
+
+    // 1 -> 2 accounts transition: user with 1 agy account unpins Codex, then adds 2nd account
+    let singleGemini = ProviderSnapshot(
+        id: .gemini,
+        displayName: "Gemini Models",
+        planLabel: "alf",
+        windows: [QuotaWindow(kind: .fiveHour, remainingPercent: 90, resetsAt: nil)],
+        tokens: .empty,
+        accounts: [makeAccount(id: "antigravity_alf", name: "alf", fiveHour: 90, weekly: 95)],
+        fetchedAt: now,
+        isStale: false,
+        errorMessage: nil
+    )
+    var singleSelection = MenuBarPinSelection.defaultSelection
+    singleSelection.toggle(.provider(.codex), snapshots: [.gemini: singleGemini, .codex: codex])
+
+    let afterAddingSecond = UsageFormatters.menuBarColumns(snapshots: afterLoadSnapshots, selection: singleSelection)
+    #expect(afterAddingSecond.count == 1)
+    #expect(afterAddingSecond[0].segments.map(\.profileLabel) == ["alf"])
+}
+
+@Test func failedInitialFetchPreservesCustomizedAccountPinPlaceholder() {
+    let now = Date(timeIntervalSince1970: 1_796_144_800)
+    var selection = MenuBarPinSelection(
+        isCustomized: true,
+        pinnedItemKeys: [MenuBarItemID.account(provider: .gemini, accountID: "antigravity_alf").storageKey]
+    )
+    let failedInitialGemini = ProviderSnapshot(
+        id: .gemini,
+        displayName: "Gemini Models",
+        planLabel: nil,
+        windows: [],
+        tokens: .empty,
+        accounts: [],
+        fetchedAt: now,
+        isStale: true,
+        errorMessage: "Timed out"
+    )
+    let snapshots: [ProviderID: ProviderSnapshot] = [.gemini: failedInitialGemini]
+
+    let columns = UsageFormatters.menuBarColumns(snapshots: snapshots, selection: selection)
+    #expect(columns.count == 1)
+    #expect(columns[0].providerID == .gemini)
+    #expect(columns[0].segments[0].fiveHourText == "--")
+    #expect(selection.isPinned(.provider(.gemini), snapshots: snapshots) == true)
+
+    selection.toggle(.provider(.gemini), snapshots: snapshots)
+    #expect(UsageFormatters.menuBarColumns(snapshots: snapshots, selection: selection).isEmpty)
+}

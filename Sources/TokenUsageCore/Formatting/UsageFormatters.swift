@@ -169,11 +169,28 @@ public enum UsageFormatters {
         var columns: [MenuBarColumn] = []
 
         for providerID in ProviderID.allCases {
-            if let snapshot = snapshots[providerID] {
+            let snapshot = snapshots[providerID]
+            if MenuBarPinSelection.isUnloadedOrFailedWithoutAccounts(snapshot) {
+                let providerKey = MenuBarItemID.provider(providerID).storageKey
+                let accountPrefix = "\(providerID.rawValue):"
+                if effectiveKeys.contains(providerKey) || effectiveKeys.contains(where: { $0.hasPrefix(accountPrefix) }) {
+                    columns.append(
+                        MenuBarColumn(
+                            providerID: providerID,
+                            segments: [menuBarDualSegment(windows: [])]
+                        )
+                    )
+                }
+            } else if let snapshot {
                 if snapshot.accounts.count > 1 {
+                    let resolvedKeys = selection.resolvedAccountKeys(
+                        for: providerID,
+                        snapshot: snapshot,
+                        effectiveKeys: effectiveKeys
+                    )
                     let pinnedSegments: [MenuBarDualSegment] = snapshot.accounts.compactMap { account in
                         let key = MenuBarItemID.account(provider: providerID, accountID: account.id).storageKey
-                        guard effectiveKeys.contains(key) else { return nil }
+                        guard resolvedKeys.contains(key) else { return nil }
                         return menuBarDualSegment(
                             windows: account.windows,
                             profileLabel: formatProfileLabel(account.displayName)
@@ -203,17 +220,6 @@ public enum UsageFormatters {
                             )
                         )
                     }
-                }
-            } else {
-                let providerKey = MenuBarItemID.provider(providerID).storageKey
-                let accountPrefix = "\(providerID.rawValue):"
-                if effectiveKeys.contains(providerKey) || effectiveKeys.contains(where: { $0.hasPrefix(accountPrefix) }) {
-                    columns.append(
-                        MenuBarColumn(
-                            providerID: providerID,
-                            segments: [menuBarDualSegment(windows: [])]
-                        )
-                    )
                 }
             }
         }
