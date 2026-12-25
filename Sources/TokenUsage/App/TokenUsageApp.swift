@@ -99,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             updateStatusBarButton(
                 button,
                 snapshots: store.snapshots,
+                selection: store.menuBarSelection,
                 apiSegments: store.pinnedAPISegments
             )
         }
@@ -123,12 +124,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.contentSize = NSSize(width: store.isAPIProvidersEnabled ? 340 : 332, height: 340)
         self.popover = popover
 
-        Publishers.CombineLatest3(store.$snapshots, store.$apiSnapshots, store.$apiConfigs)
+        Publishers.CombineLatest4(
+            store.$snapshots,
+            store.$apiSnapshots,
+            store.$apiConfigs,
+            store.$menuBarSelection
+        )
             .receive(on: RunLoop.main)
-            .sink { [weak self] snapshots, _, _ in
+            .sink { [weak self] snapshots, _, _, selection in
                 guard let self, let store = self.store else { return }
                 self.updateStatusBarTitle(
                     snapshots: snapshots,
+                    selection: selection,
                     apiSegments: store.pinnedAPISegments
                 )
             }
@@ -253,26 +260,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func updateStatusBarTitle(
         snapshots: [ProviderID: ProviderSnapshot],
+        selection: MenuBarPinSelection,
         apiSegments: [MenuBarAPISegment]
     ) {
         guard let button = statusItem?.button else { return }
-        updateStatusBarButton(button, snapshots: snapshots, apiSegments: apiSegments)
+        updateStatusBarButton(
+            button,
+            snapshots: snapshots,
+            selection: selection,
+            apiSegments: apiSegments
+        )
     }
 
     private func updateStatusBarButton(
         _ button: NSStatusBarButton,
         snapshots: [ProviderID: ProviderSnapshot],
+        selection: MenuBarPinSelection,
         apiSegments: [MenuBarAPISegment]
     ) {
         button.attributedTitle = NSAttributedString()
         button.image = MenuBarStatusRenderer.renderImage(
             snapshots: snapshots,
+            selection: selection,
             apiSegments: apiSegments
         )
         button.imagePosition = .imageOnly
         button.setAccessibilityLabel(
             UsageFormatters.menuBarAccessibilityLabel(
                 snapshots: snapshots,
+                selection: selection,
                 pinnedAPISegments: apiSegments
             )
         )

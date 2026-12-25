@@ -14,15 +14,24 @@ enum MenuBarStatusRenderer {
     private static let accountGap: CGFloat = 4
     private static let accountDividerWidth: CGFloat = 0.75
     private static let accountDividerHeight: CGFloat = 9
+    private static let profileLabelGap: CGFloat = 4
 
+    private static let profileLabelFont = NSFont.systemFont(ofSize: 9.5, weight: .medium)
     private static let prefixFont = NSFont.monospacedSystemFont(ofSize: 8.5, weight: .medium)
     private static let fiveHourValueFont = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .semibold)
     private static let weeklyValueFont = NSFont.monospacedDigitSystemFont(ofSize: 9.5, weight: .medium)
 
+    @MainActor
     private struct MeasuredDualSegment {
         let segment: MenuBarDualSegment
-        let textWidth: CGFloat
+        let labelWidth: CGFloat
+        let labelHeight: CGFloat
+        let valuesWidth: CGFloat
         let lineHeight: CGFloat
+
+        var totalWidth: CGFloat {
+            (labelWidth > 0 ? labelWidth + profileLabelGap : 0) + valuesWidth
+        }
     }
 
     @MainActor
@@ -31,7 +40,7 @@ enum MenuBarStatusRenderer {
         let segments: [MeasuredDualSegment]
 
         var totalTextWidth: CGFloat {
-            let texts = segments.reduce(CGFloat(0)) { $0 + $1.textWidth }
+            let texts = segments.reduce(CGFloat(0)) { $0 + $1.totalWidth }
             let innerDividers = CGFloat(max(0, segments.count - 1)) * (accountGap * 2 + accountDividerWidth)
             return texts + innerDividers
         }
@@ -51,19 +60,37 @@ enum MenuBarStatusRenderer {
 
     static func renderImage(
         snapshots: [ProviderID: ProviderSnapshot],
+        selection: MenuBarPinSelection = .defaultSelection,
         apiSegments: [MenuBarAPISegment] = []
     ) -> NSImage {
-        let specs: [ColumnSpec] = ProviderID.allCases.map { providerID in
-            let segments = UsageFormatters.menuBarDualSegments(snapshot: snapshots[providerID]).map { seg in
+        let resolvedColumns = UsageFormatters.menuBarColumns(
+            snapshots: snapshots,
+            selection: selection
+        )
+
+        if resolvedColumns.isEmpty && apiSegments.isEmpty {
+            return renderEmptyFallbackImage()
+        }
+
+        let specs: [ColumnSpec] = resolvedColumns.map { column in
+            let segments = column.segments.map { seg in
+                let labelSize: NSSize
+                if let profileLabel = seg.profileLabel, !profileLabel.isEmpty {
+                    labelSize = (profileLabel as NSString).size(withAttributes: [.font: profileLabelFont])
+                } else {
+                    labelSize = .zero
+                }
                 let topMeasure = measureLine(prefix: "5h ", value: seg.fiveHourText, valueFont: fiveHourValueFont)
                 let bottomMeasure = measureLine(prefix: "7d ", value: seg.weeklyText, valueFont: weeklyValueFont)
                 return MeasuredDualSegment(
                     segment: seg,
-                    textWidth: ceil(max(topMeasure.width, bottomMeasure.width)),
+                    labelWidth: ceil(labelSize.width),
+                    labelHeight: ceil(labelSize.height),
+                    valuesWidth: ceil(max(topMeasure.width, bottomMeasure.width)),
                     lineHeight: ceil(max(topMeasure.height, bottomMeasure.height))
                 )
             }
-            return ColumnSpec(providerID: providerID, segments: segments)
+            return ColumnSpec(providerID: column.providerID, segments: segments)
         }
 
         let apiSpecs: [APIColumnSpec] = apiSegments.map { seg in
@@ -94,6 +121,7 @@ enum MenuBarStatusRenderer {
             // Resolve labelColor inside the drawing handler so alpha-derived shades adapt
             // to both light and dark menu bar appearances without turning muddy gray in VibrantDark.
             let resolvedLabel = NSColor.labelColor
+            let profileLabelColor = resolvedLabel.withAlphaComponent(0.88)
             let prefixColor = resolvedLabel.withAlphaComponent(0.74)
             let unavailableColor = resolvedLabel.withAlphaComponent(0.62)
             let dividerColor = resolvedLabel.withAlphaComponent(0.34).cgColor
@@ -127,6 +155,19 @@ enum MenuBarStatusRenderer {
                         cursorX += accountDividerWidth + accountGap
                     }
 
+                    if let profileLabel = measured.segment.profileLabel, measured.labelWidth > 0 {
+                        let labelAttr = NSAttributedString(
+                            string: profileLabel,
+                            attributes: [
+                                .font: profileLabelFont,
+                                .foregroundColor: profileLabelColor
+                            ]
+                        )
+                        let labelY = (bounds.height - measured.labelHeight) / 2.0
+                        labelAttr.draw(at: NSPoint(x: cursorX, y: labelY))
+                        cursorX += measured.labelWidth + profileLabelGap
+                    }
+
                     let topLine = makeLine(
                         prefix: "5h ",
                         value: measured.segment.fiveHourText,
@@ -152,12 +193,14 @@ enum MenuBarStatusRenderer {
                     topLine.draw(at: NSPoint(x: cursorX, y: topY))
                     bottomLine.draw(at: NSPoint(x: cursorX, y: bottomY))
 
-                    cursorX += measured.textWidth
+                    cursorX += measured.valuesWidth
                 }
             }
 
-            for apiSpec in apiSpecs {
-                drawDivider(cursorX: &cursorX, boundsHeight: bounds.height, context: ctx, color: dividerColor)
+            for (apiIdx, apiSpec) in apiSpecs.enumerated() {
+                if !specs.isEmpty || apiIdx > 0 {
+                    drawDivider(cursorX: &cursorX, boundsHeight: bounds.height, context: ctx, color: dividerColor)
+                }
 
                 let logoRect = CGRect(x: cursorX, y: logoY, width: logoSize, height: logoSize)
                 drawRouterGlyph(in: logoRect, context: ctx, strokeColor: resolvedLabel.cgColor)
@@ -192,6 +235,47 @@ enum MenuBarStatusRenderer {
             return true
         }
         image.isTemplate = false
+        return image
+    }
+
+    private static func renderEmptyFallbackImage() -> NSImage {
+        let size = NSSize(width: barHeight, height: barHeight)
+        let image = NSImage(size: size, flipped: true) { bounds in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            let color = NSColor.labelColor.cgColor
+
+            ctx.saveGState()
+            ctx.setShouldAntialias(true)
+            ctx.setStrokeColor(color)
+            ctx.setFillColor(color)
+            ctx.setLineWidth(1.5)
+            ctx.setLineCap(.round)
+
+            let center = CGPoint(x: bounds.midX, y: bounds.midY + 0.5)
+            let radius: CGFloat = 6.25
+            // Open gauge arc spanning 225° across the top (in flipped coordinates, top is -π/2)
+            ctx.addArc(
+                center: center,
+                radius: radius,
+                startAngle: .pi * 0.78,
+                endAngle: .pi * 2.22,
+                clockwise: false
+            )
+            ctx.strokePath()
+
+            // Gauge needle pointing up-right
+            ctx.move(to: center)
+            ctx.addLine(to: CGPoint(x: center.x + 3.4, y: center.y - 3.1))
+            ctx.strokePath()
+
+            // Center pivot dot
+            let dotR: CGFloat = 1.25
+            ctx.fillEllipse(in: CGRect(x: center.x - dotR, y: center.y - dotR, width: dotR * 2, height: dotR * 2))
+
+            ctx.restoreGState()
+            return true
+        }
+        image.isTemplate = true
         return image
     }
 
